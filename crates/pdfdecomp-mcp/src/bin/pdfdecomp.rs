@@ -68,6 +68,15 @@ enum Commands {
         png: PathBuf,
         out: PathBuf,
     },
+    /// Rasterize a PDF page with hayro to PNG.
+    RenderPage {
+        pdf: PathBuf,
+        page: u32,
+        #[arg(long, default_value_t = 1.5)]
+        scale: f32,
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Run the ASCII template OCR on a PNG.
     Ocr {
         png: PathBuf,
@@ -241,6 +250,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "summary": session.summary(),
                 }))?
             );
+        }
+        Commands::RenderPage { pdf, page, scale, out } => {
+            let bytes = std::fs::read(&pdf)?;
+            let png = pdfdecomp_core::render::render_page_png(&bytes, page as usize, scale)?;
+            std::fs::write(&out, &png)?;
+            println!("{}", json!({"output": out, "bytes": png.len(), "page": page, "scale": scale}));
         }
         Commands::Ocr { png, font_size } => {
             let img = image::open(&png)?.to_rgb8();

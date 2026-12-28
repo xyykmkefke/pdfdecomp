@@ -1,4 +1,13 @@
+import {
+  documentUri,
+  parsePdfDecompUri,
+  startBridge,
+  startLineageFsBridge,
+  type LineageFileInfo,
+  type LineageFsBridge,
+} from './bridge';
 import { FluidEditor } from './editor';
+import { detectLayoutWithOnnx, type LayoutDetection } from './layout-onnx';
 import { fontStackForPdfFont, localFontsSupported, requestLocalFonts } from './local-fonts';
 import { SpatialRenderer, type OcrBox } from './renderer';
 import type {
@@ -63,11 +72,17 @@ let pages: PageRenderData[] = [];
 let blocks: BlockSummary[] = [];
 let links: SemanticLink[] = [];
 let fileName = 'document.pdf';
+let sourceBytes: Uint8Array | null = null;
+let bridge: WebSocket | null = null;
+let lineageBridge: LineageFsBridge | null = null;
+let lineageInfo: LineageFileInfo | null = null;
 let fileHandle: FileSystemFileHandle | null = null;
 let lastPatch: PatchOutcome | null = null;
 let toastTimer = 0;
 let ocrState: { pageIndex: number; png: Uint8Array; bitmap: ImageBitmap } | null = null;
 let localFontsReady = false;
+let layoutDetections: Record<number, LayoutDetection[]> = {};
+let layoutStatus: { used: boolean; reason?: string } | null = null;
 
 function bytesToBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -187,29 +202,50 @@ function refreshFromWasm(resetCamera: boolean): void {
   updatePageInfo();
 }
 
-async function openPdfBytes(bytes: Uint8Array, name: string, handle: FileSystemFileHandle | null = null): Promise<void> {
+async function openPdfBytes(bytes: Uint8Array, name: string, handle: FileSystemFileHandle | null = null): Promise<boolean> {
   try {
     setStatus('解析 PDF…');
     const t0 = performance.now();
     wasm.open_document(bytes);
+    sourceBytes = bytes;
     fileName = name || 'document.pdf';
     fileHandle = handle;
     lastPatch = null;
+    layoutDetections = {};
+    layoutStatus = null;
     ocrState = null;
     renderer.clearOcrLayer();
     refreshFromWasm(true);
     const ms = Math.round(performance.now() - t0);
     hintEl.classList.add('hidden');
     toast(`已打开 ${fileName} · ${summary?.page_count ?? 0} 页 · ${ms}ms`);
+    const layoutModelParam = new URLSearchParams(window.location.search).get('layoutModel');
+    if (layoutModelParam) void runOnnxLayout(0);
     if (localFontsSupported() && !localFontsReady) {
       localFontsReady = true;
       void requestLocalFonts();
     }
+    return true;
   } catch (err) {
     console.error(err);
     setStatus('打开失败');
     toast(`打开失败：${err instanceof Error ? err.message : String(err)}`, 5000);
+    return false;
   }
+}
+
+async function runOnnxLayout(pageIndex = 0): Promise<LayoutDetection[]> {
+  const page = pages[pageIndex];
+  if (!page) return [];
+  const result = await detectLayoutWithOnnx(pageIndex, page);
+  layoutDetections[pageIndex] = result.detections;
+  layoutStatus = { used: result.used, reason: result.reason };
+  if (result.used) {
+    toast(`DocLayout-YOLO：第 ${pageIndex + 1} 页识别到 ${result.detections.length} 个版面区域`);
+  } else if (result.reason) {
+    console.info(`DocLayout-YOLO fallback: ${result.reason}`);
+  }
+  return result.detections;
 }
 
 async function openFile(file: File, handle: FileSystemFileHandle | null = null): Promise<void> {
@@ -245,6 +281,16 @@ async function savePdf(saveAs: boolean): Promise<void> {
   if (!bytes || bytes.length === 0) {
     toast('没有可保存的内容');
     return;
+  }
+  if (lineageBridge && lineageInfo) {
+    try {
+      const result = await lineageBridge.applyPatch(bytes, { saveMode: 'new_version' });
+      toast(`已写入 LineageFS · ${result.new_path.split(/[\\/]/).pop()} · ${result.bytes} B`);
+      return;
+    } catch (err) {
+      toast(`LineageFS 保存失败：${err instanceof Error ? err.message : String(err)}`, 5000);
+      return;
+    }
   }
   const w = window as WindowWithFileSystem;
   try {
@@ -439,6 +485,61 @@ async function handleOcrBoxClick(pageIndex: number, box: OcrBox): Promise<void> 
   }
 }
 
+async function openPdfDecompUri(uriString: string): Promise<boolean> {
+  const parsed = parsePdfDecompUri(uriString);
+  if (!parsed) return false;
+  if (parsed.kind === 'doc') {
+    if (parsed.blockId != null) {
+      const block = blocks.find((b) => b.block_id === parsed.blockId);
+      if (block) {
+        renderer.setSelectedBlock(block.block_id);
+        renderer.fitPage(block.page_index);
+        updatePageInfo();
+      }
+    }
+    return true;
+  }
+  if (!parsed.wsUrl || !parsed.uri) return false;
+  lineageBridge?.close();
+  lineageBridge = startLineageFsBridge(
+    { wsUrl: parsed.wsUrl, token: parsed.token || '', uri: parsed.uri },
+    {
+      openDocument: async (bytes, name) => {
+        const ok = await openPdfBytes(bytes, name);
+        if (!ok) throw new Error('failed to open PDF');
+      },
+      inspect: () => ({
+        summary,
+        blocks,
+        links,
+        uri: lineageInfo?.uri || (summary ? documentUri(summary.doc_id) : ''),
+      }),
+      save: () => {
+        const out = wasm.get_last_output_bytes();
+        const bytes = out && out.length > 0 ? out : sourceBytes ?? new Uint8Array();
+        return { name: fileName, bytes };
+      },
+      replace: async (blockId, text, allowOverflowShift) => {
+        const outcome = JSON.parse(
+          wasm.replace_text_with_options(BigInt(blockId), text, true, allowOverflowShift),
+        ) as PatchOutcome;
+        lastPatch = outcome;
+        renderer.setSelectedBlock(null);
+        refreshFromWasm(false);
+        return outcome;
+      },
+      onLineageFile: (info) => {
+        lineageInfo = info;
+        toast(`LineageFS · ${info.name} · ${info.size_bytes} B`);
+      },
+      onLineageSaved: (result) => {
+        toast(`LineageFS 已保存 · ${result.new_path.split(/[\\/]/).pop()} · ${result.bytes} B`);
+      },
+    },
+  );
+  return true;
+}
+
 async function bootstrap(): Promise<void> {
   renderer = new SpatialRenderer(canvas, {
     onStatus: (text) => setStatus(text),
@@ -496,11 +597,85 @@ async function bootstrap(): Promise<void> {
   (window as unknown as { __pdfdecomp?: unknown }).__pdfdecomp = {
     renderer,
     editor,
-    state: () => ({ summary, pages, blocks, links, lastPatch }),
+    state: () => ({ summary, pages, blocks, links, lastPatch, layoutDetections, layoutStatus, lineageInfo }),
+    uri: (blockId?: number | null) => (summary ? documentUri(summary.doc_id, blockId) : null),
+    lineageUri: () => lineageInfo?.uri ?? null,
+    openUri: (uri: string) => openPdfDecompUri(uri),
     openPdfBytes,
     savePdf,
+    detectLayout: runOnnxLayout,
     wasm,
   };
+
+  const bridgeParams = new URLSearchParams(window.location.search);
+  if (window.location.protocol === 'pdfdecomp:') {
+    void openPdfDecompUri(window.location.href);
+  }
+  const bridgeParam = bridgeParams.get('bridge');
+  const bridgePort = bridgeParams.get('bridgePort');
+  const bridgeToken = bridgeParams.get('token') || bridgeParams.get('bridgeToken') || '';
+  const bridgeUri = bridgeParams.get('uri') || '';
+  const bridgeHandlers = {
+    openDocument: async (bytes: Uint8Array, name: string) => {
+      const ok = await openPdfBytes(bytes, name);
+      if (!ok) throw new Error('failed to open PDF');
+    },
+    inspect: () => ({
+      summary,
+      blocks,
+      links,
+      uri: lineageInfo?.uri || (summary ? documentUri(summary.doc_id) : ''),
+    }),
+    save: () => {
+      const out = wasm.get_last_output_bytes();
+      const bytes = out && out.length > 0 ? out : sourceBytes ?? new Uint8Array();
+      return { name: fileName, bytes };
+    },
+    replace: async (blockId: number, text: string, allowOverflowShift: boolean) => {
+      const outcome = JSON.parse(
+        wasm.replace_text_with_options(BigInt(blockId), text, true, allowOverflowShift),
+      ) as PatchOutcome;
+      lastPatch = outcome;
+      renderer.setSelectedBlock(null);
+      refreshFromWasm(false);
+      return outcome;
+    },
+    onLineageFile: (info: LineageFileInfo) => {
+      lineageInfo = info;
+      toast(`LineageFS · ${info.name} · ${info.size_bytes} B`);
+    },
+    onLineageSaved: (result: { new_path: string; bytes: number }) => {
+      toast(`LineageFS 已保存 · ${result.new_path.split(/[\\/]/).pop()} · ${result.bytes} B`);
+    },
+  };
+  const isLineage = Boolean(
+    bridgeUri ||
+      (bridgeParam && (bridgeParam.startsWith('ws://') || bridgeParam.startsWith('wss://') || bridgeParam.endsWith('/bridge'))),
+  );
+  if (isLineage) {
+    let wsUrl = bridgeParam || '';
+    if (wsUrl && !wsUrl.startsWith('ws://') && !wsUrl.startsWith('wss://')) {
+      wsUrl = `ws://${wsUrl}/bridge`;
+    }
+    if (!wsUrl && bridgePort) wsUrl = `ws://127.0.0.1:${bridgePort}/bridge`;
+    let uri = bridgeUri;
+    if (uri.startsWith('pdfdecomp://')) {
+      const parsed = parsePdfDecompUri(uri);
+      if (parsed?.kind === 'open') {
+        wsUrl = parsed.wsUrl || wsUrl;
+        uri = parsed.uri || '';
+      }
+    }
+    if (wsUrl) {
+      lineageBridge = startLineageFsBridge({ wsUrl, token: bridgeToken, uri: uri || undefined }, bridgeHandlers);
+    }
+  } else if (bridgeParam || bridgePort) {
+    const [host, portText] = bridgeParam ? bridgeParam.split(':') : ['127.0.0.1', bridgePort || ''];
+    bridge = startBridge(
+      { host: host || '127.0.0.1', port: Number(portText), token: bridgeToken },
+      bridgeHandlers,
+    );
+  }
 
   btnOpen.addEventListener('click', () => void openWithPicker());
   btnSave.addEventListener('click', () => void savePdf(false));

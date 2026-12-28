@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 
 use pdfdecomp_core::font::FALLBACK_SANS_BYTES;
+use pdfdecomp_core::layout_onnx::{decode_doclayout_yolo, letterbox_transform, preprocess_rgba_to_nchw};
 use pdfdecomp_core::patcher::{preview_reflow as core_preview_reflow, PatchOptions};
 use pdfdecomp_core::pipeline::DocumentSession;
 use pdfdecomp_core::scanner::{edit_scanned_region, recognize_page_ascii};
@@ -75,6 +76,14 @@ pub fn get_links() -> Result<String, JsValue> {
 #[wasm_bindgen]
 pub fn get_render_data() -> Result<String, JsValue> {
     with_session(|s| serde_json::to_string(&s.render_data()).map_err(js_err))
+}
+
+#[wasm_bindgen]
+pub fn render_page_png(page_index: u32, scale: f32) -> Result<Vec<u8>, JsValue> {
+    with_session(|s| {
+        pdfdecomp_core::render::render_page_png(&s.ir.source_bytes, page_index as usize, scale)
+            .map_err(js_err)
+    })
 }
 
 #[wasm_bindgen]
@@ -247,4 +256,53 @@ pub fn edit_scanned_png(
     out.write_to(&mut cursor, image::ImageFormat::Png)
         .map_err(js_err)?;
     Ok(cursor.into_inner())
+}
+
+/// Preprocess RGBA pixels into a letterboxed NCHW float tensor for DocLayout-YOLO.
+#[wasm_bindgen]
+pub fn doclayout_preprocess_rgba(rgba: &[u8], width: u32, height: u32, target: u32) -> Vec<f32> {
+    preprocess_rgba_to_nchw(rgba, width, height, target)
+}
+
+/// Decode a DocLayout-YOLO output tensor into page-space detections (JSON).
+#[wasm_bindgen]
+pub fn doclayout_decode(
+    output: &[f32],
+    shape: &[u32],
+    page_x0: f32,
+    page_y0: f32,
+    page_x1: f32,
+    page_y1: f32,
+    image_width: u32,
+    image_height: u32,
+    target: u32,
+    conf_threshold: f32,
+    iou_threshold: f32,
+) -> Result<String, JsValue> {
+    let transform = letterbox_transform(image_width, image_height, target);
+    let media_box = pdfdecomp_core::ir::PdfRect::new(page_x0, page_y0, page_x1, page_y1);
+    let dims: Vec<usize> = shape.iter().map(|v| *v as usize).collect();
+    let detections = decode_doclayout_yolo(
+        output,
+        &dims,
+        &transform,
+        &media_box,
+        conf_threshold,
+        iou_threshold,
+    );
+    serde_json::to_string(&detections).map_err(js_err)
+}
+
+/// Apply ONNX detections to heuristic layout regions and return refined JSON.
+#[wasm_bindgen]
+pub fn doclayout_apply_detections(
+    regions_json: &str,
+    detections_json: &str,
+) -> Result<String, JsValue> {
+    let mut regions: Vec<pdfdecomp_core::ir::LayoutRegion> =
+        serde_json::from_str(regions_json).map_err(js_err)?;
+    let detections: Vec<pdfdecomp_core::layout_onnx::LayoutDetection> =
+        serde_json::from_str(detections_json).map_err(js_err)?;
+    pdfdecomp_core::layout_onnx::apply_detections_to_regions(&mut regions, &detections);
+    serde_json::to_string(&regions).map_err(js_err)
 }

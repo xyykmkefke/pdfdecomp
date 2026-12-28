@@ -7,6 +7,9 @@ use bytemuck::{Pod, Zeroable};
 use pdfdecomp_core::ir::{PageRenderData, PdfRect, SemanticLink};
 use serde::{Deserialize, Serialize};
 
+pub mod compositor;
+pub use compositor::{CompositorInput, WgpuCompositor};
+
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const SHADER_WGSL: &str = include_str!("shader.wgsl");
 pub const PAGE_GAP: f32 = 64.0;

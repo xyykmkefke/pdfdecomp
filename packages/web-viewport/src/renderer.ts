@@ -133,6 +133,8 @@ export class SpatialRenderer {
   private dpr = Math.max(1, window.devicePixelRatio || 1);
   private dragging = false;
   private dragMoved = 0;
+  private portalDragLink: SemanticLink | null = null;
+  private portalDragActive = false;
   private lastPointer = { x: 0, y: 0 };
   private lastFrameTime = 0;
   private fps = 0;
@@ -519,12 +521,16 @@ export class SpatialRenderer {
 
   openPortal(link: SemanticLink): void {
     const source = this.pdfToScreen(this.linkSourcePage(link), link.source_bbox.x0, link.source_bbox.y1);
+    this.openPortalAt(link, source.x + 90, source.y - 120);
+  }
+
+  openPortalAt(link: SemanticLink, sx: number, sy: number): void {
     const cw = this.canvas.clientWidth;
     const ch = this.canvas.clientHeight;
-    let x = source.x + 90;
-    if (x + PORTAL_WIDTH > cw - 20) x = source.x - PORTAL_WIDTH - 90;
+    let x = sx + 40;
+    if (sx > cw * 0.55) x = cw - PORTAL_WIDTH - 20;
     x = Math.max(20, Math.min(cw - PORTAL_WIDTH - 20, x));
-    const y = Math.max(20, Math.min(ch - PORTAL_HEIGHT - 20, source.y - 120));
+    const y = Math.max(20, Math.min(ch - PORTAL_HEIGHT - 20, sy - PORTAL_HEIGHT / 2));
     const portal: PortalState = {
       link,
       rect: { x, y, w: PORTAL_WIDTH, h: PORTAL_HEIGHT },
@@ -570,6 +576,11 @@ export class SpatialRenderer {
 
     this.canvas.addEventListener('pointerdown', (ev) => {
       if (ev.button !== 0) return;
+      const rect = this.canvas.getBoundingClientRect();
+      const sx = ev.clientX - rect.left;
+      const sy = ev.clientY - rect.top;
+      this.portalDragLink = this.linkAtScreen(sx, sy);
+      this.portalDragActive = false;
       this.dragging = true;
       this.dragMoved = 0;
       this.lastPointer = { x: ev.clientX, y: ev.clientY };
@@ -585,8 +596,15 @@ export class SpatialRenderer {
         const dx = ev.clientX - this.lastPointer.x;
         const dy = ev.clientY - this.lastPointer.y;
         this.dragMoved += Math.abs(dx) + Math.abs(dy);
-        this.camera.panX += dx;
-        this.camera.panY += dy;
+        if (this.portalDragLink) {
+          if (this.dragMoved > 6) {
+            this.portalDragActive = true;
+            this.openPortalAt(this.portalDragLink, sx, sy);
+          }
+        } else {
+          this.camera.panX += dx;
+          this.camera.panY += dy;
+        }
         this.lastPointer = { x: ev.clientX, y: ev.clientY };
         this.dirty = true;
       } else {
@@ -609,10 +627,20 @@ export class SpatialRenderer {
       } catch {
         // ignore
       }
+      const rect = this.canvas.getBoundingClientRect();
+      const sx = ev.clientX - rect.left;
+      const sy = ev.clientY - rect.top;
+      if (this.portalDragLink) {
+        if (this.portalDragActive) {
+          this.openPortalAt(this.portalDragLink, sx, sy);
+        } else if (this.dragMoved < 5) {
+          this.openPortal(this.portalDragLink);
+        }
+        this.portalDragLink = null;
+        this.portalDragActive = false;
+        return;
+      }
       if (this.dragMoved < 5) {
-        const rect = this.canvas.getBoundingClientRect();
-        const sx = ev.clientX - rect.left;
-        const sy = ev.clientY - rect.top;
         const portal = this.portals[0];
         if (portal && !this.pointInRect(sx, sy, portal.rect)) {
           this.closePortal();
@@ -719,6 +747,27 @@ export class SpatialRenderer {
     if (cached) return cached;
     const page = this.pages[pageIndex];
     if (!page) return null;
+    if (!page.is_scanned_image) {
+      try {
+        const png = wasm.render_page_png(pageIndex, PAGE_TEXTURE_SCALE);
+        if (png && png.length > 0) {
+          const bitmap = await createImageBitmap(bytesToBlob(png, 'image/png'));
+          const canvas = document.createElement('canvas');
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(bitmap, 0, 0);
+            bitmap.close();
+            this.pageCanvasCache.set(pageIndex, canvas);
+            return canvas;
+          }
+          bitmap.close();
+        }
+      } catch (err) {
+        console.warn('hayro render failed, falling back to Canvas2D', err);
+      }
+    }
     let bitmap: ImageBitmap | null = null;
     if (page.is_scanned_image) {
       bitmap = this.scannedBitmaps.get(pageIndex) ?? null;

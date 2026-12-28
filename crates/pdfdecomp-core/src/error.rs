@@ -24,6 +24,8 @@ pub enum PdfDecompError {
     Encrypted,
     #[error("scanner error: {0}")]
     Scanner(String),
+    #[error("render error: {0}")]
+    Render(String),
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
     #[error("serialization error: {0}")]

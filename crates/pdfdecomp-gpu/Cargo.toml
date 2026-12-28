@@ -10,3 +10,5 @@ pdfdecomp-core = { path = "../pdfdecomp-core" }
 serde.workspace = true
 serde_json.workspace = true
 bytemuck.workspace = true
+wgpu.workspace = true
+pollster.workspace = true

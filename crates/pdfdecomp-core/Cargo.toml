@@ -25,6 +25,7 @@ image.workspace = true
 flate2.workspace = true
 sha2.workspace = true
 lopdf.workspace = true
+hayro.workspace = true
 allsorts.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

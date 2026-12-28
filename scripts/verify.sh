@@ -3,10 +3,10 @@ set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 
 echo "== core unit tests =="
-cargo test -p pdfdecomp-core --lib
+cargo test -p pdfdecomp-core --release --lib
 
 echo "== gpu geometry tests =="
-cargo test -p pdfdecomp-gpu
+cargo test -p pdfdecomp-gpu --release
 
 echo "== release CLI + MCP =="
 cargo build --release -p pdfdecomp-mcp
