@@ -9,7 +9,7 @@ import type {
   ReflowResult,
   SemanticLink,
 } from './types';
-import { initWasm, wasm } from './wasm';
+import { getRenderDataZeroCopy, initWasm, wasm } from './wasm';
 
 interface FileSystemWritableFileStream {
   write(data: BufferSource | Blob | string): Promise<void>;
@@ -174,7 +174,7 @@ function updatePageInfo(): void {
 
 function refreshFromWasm(resetCamera: boolean): void {
   summary = JSON.parse(wasm.get_summary()) as DocumentSummary;
-  pages = JSON.parse(wasm.get_render_data()) as PageRenderData[];
+  pages = getRenderDataZeroCopy();
   blocks = JSON.parse(wasm.get_blocks()) as BlockSummary[];
   links = JSON.parse(wasm.get_links()) as SemanticLink[];
   if (resetCamera) {
@@ -460,20 +460,30 @@ async function bootstrap(): Promise<void> {
         return null;
       }
     },
-    onCommit: async (block, text) => {
+    onCommit: async (block, text, allowShift) => {
       try {
         const t0 = performance.now();
-        const outcome = JSON.parse(wasm.replace_text(BigInt(block.block_id), text, true)) as PatchOutcome;
+        const outcome = JSON.parse(
+          wasm.replace_text_with_options(BigInt(block.block_id), text, true, allowShift),
+        ) as PatchOutcome;
         lastPatch = outcome;
         renderer.setSelectedBlock(null);
         refreshFromWasm(false);
         const ms = (performance.now() - t0).toFixed(1);
         const shift = outcome.shifted_blocks.length > 0 ? ` · 顺移 ${outcome.shifted_blocks.length} 块` : '';
         const fallback = outcome.fallback_font_used ? ' · 回退字体' : '';
-        toast(`已替换 · ${outcome.reflow.line_count} 行 · ${ms}ms${shift}${fallback}`);
+        const scale = outcome.font_scale < 0.999 ? ` · 字号 ${Math.round(outcome.font_scale * 100)}%` : '';
+        const tier = outcome.overflow_tier === 3 ? ' · 向下顺延' : '';
+        toast(`已替换 · ${outcome.reflow.line_count} 行 · ${ms}ms${scale}${tier}${shift}${fallback}`);
+        return 'committed';
       } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!allowShift && /insufficient vertical space|overflow/i.test(msg)) {
+          return 'needs_shift';
+        }
         console.error(err);
-        toast(`替换失败：${err instanceof Error ? err.message : String(err)}`, 5000);
+        toast(`替换失败：${msg}`, 5000);
+        return 'failed';
       }
     },
     onCancel: () => {

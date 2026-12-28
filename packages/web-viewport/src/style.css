@@ -142,6 +142,11 @@ body {
   background: rgba(110, 168, 254, 0.35);
 }
 
+.fluid-editor.overflow-warning {
+  outline: 2px dashed #f5a524;
+  outline-offset: 2px;
+}
+
 .editor-badge {
   position: fixed;
   z-index: 31;
@@ -154,6 +159,23 @@ body {
   pointer-events: none;
   user-select: none;
   white-space: nowrap;
+}
+
+.editor-badge.overflow-warning {
+  pointer-events: auto;
+  border-color: #f5a524;
+  color: #ffd28a;
+}
+
+.editor-badge .overflow-confirm {
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(245, 165, 36, 0.8);
+  background: rgba(245, 165, 36, 0.2);
+  color: #ffd28a;
+  font-size: 11px;
+  cursor: pointer;
 }
 
 .portal-label {

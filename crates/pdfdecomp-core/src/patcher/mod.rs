@@ -21,7 +21,8 @@ use crate::font::{
     is_serif_font_name, subset_font, ttf_advance_1000, ttf_has_char, ttf_metrics_1000,
 };
 use crate::ir::{
-    BlockKind, DocumentIR, GlyphNode, IncrementalPatchRecord, Matrix, NodeId, SemanticBlock,
+    BlockKind, DocumentIR, GlyphNode, IncrementalPatchRecord, LayoutRegion, Matrix, NodeId,
+    SemanticBlock,
 };
 use crate::parser::tokenizer::{tokenize_content, Operation};
 use crate::reflow::{reflow_text, solve_gaps, ReflowInput, ReflowResult};
@@ -38,6 +39,7 @@ pub struct PatchOptions {
     pub preserve_layout: bool,
     pub allow_fallback: bool,
     pub refresh_ir: bool,
+    pub allow_overflow_shift: bool,
 }
 
 impl Default for PatchOptions {
@@ -46,6 +48,7 @@ impl Default for PatchOptions {
             preserve_layout: true,
             allow_fallback: true,
             refresh_ir: true,
+            allow_overflow_shift: false,
         }
     }
 }
@@ -59,6 +62,9 @@ pub struct PatchOutcome {
     pub tz_scale: f32,
     pub shifted_blocks: Vec<NodeId>,
     pub gap_adjustments: Vec<f32>,
+    pub font_scale: f32,
+    pub overflow_tier: u8,
+    pub overflow_pt: f32,
 }
 
 /// Surgically replace a semantic block's text, reflow it inside its hard clip
@@ -127,105 +133,85 @@ pub fn fluid_replace_text(
     };
 
     // 2. Reflow inside the region's hard clip width, anchored at the block's left edge.
+    // Tier 2: if the block grows too much for sibling gap compression, retry with
+    // font/line-height scales from 100% down to 92%. Tier 3 (allow_overflow_shift)
+    // keeps the 92% layout and pushes siblings below the region floor.
     let max_width = (region.hard_clip_bounds.x1 - block.bbox.x0).max(1.0);
-    let reflow_input = ReflowInput {
-        text: new_text.to_string(),
-        max_width,
-        max_height: None,
-        font_size_pt: block.style_profile.font_size_pt,
-        line_height_pt: block.style_profile.line_height_pt,
-        letter_spacing_pt: block.style_profile.letter_spacing_pt,
-        word_spacing_pt: block.style_profile.word_spacing_pt,
-        align: block.style_profile.text_align,
-        font_family: layout_family,
-        font_bytes: layout_bytes,
-    };
     let timing = std::env::var("PDFDECOMP_TIMING").is_ok();
-    let t_reflow = now_ms();
-    let reflow = reflow_text(&reflow_input)?;
-    if timing {
-        eprintln!("[timing] reflow: {:.2}ms", now_ms() - t_reflow);
-    }
-    if reflow.width > max_width + 0.5 {
-        return Err(PdfDecompError::Reflow(format!(
-            "reflow width {:.2} exceeds hard clip width {:.2}",
-            reflow.width, max_width
-        )));
-    }
-
-    // 3. Solve vertical space and sibling shifts.
     let old_height = block.bbox.height();
-    let new_height = reflow.height;
-    let delta_h = new_height - old_height;
-    let mut gap_adjustments: Vec<f32> = Vec::new();
-    let mut shifted_blocks: Vec<NodeId> = Vec::new();
-    let mut sibling_shifts: Vec<(NodeId, f32)> = Vec::new();
-
-    if options.preserve_layout && delta_h > 0.0 {
-        let mut sorted_blocks = region.blocks.clone();
-        sorted_blocks.sort_by(|a, b| {
-            b.bbox
-                .y1
-                .partial_cmp(&a.bbox.y1)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-        let target_pos = sorted_blocks
-            .iter()
-            .position(|b| b.id == block_id)
-            .ok_or_else(|| PdfDecompError::Patch("target block missing from region".into()))?;
-        let all_below: Vec<SemanticBlock> = sorted_blocks[target_pos + 1..].to_vec();
-        let mut siblings: Vec<SemanticBlock> = Vec::new();
-        let mut bottom_boundary = region.hard_clip_bounds.y0;
-        for sib in all_below {
-            if sib.kind == BlockKind::Footnote {
-                bottom_boundary = sib.bbox.y1;
-                break;
-            }
-            siblings.push(sib);
-        }
-        let mut gaps: Vec<f32> = Vec::new();
-        if siblings.is_empty() {
-            gaps.push((block.bbox.y0 - bottom_boundary).max(0.0));
-        } else {
-            gaps.push((block.bbox.y0 - siblings[0].bbox.y1).max(0.0));
-            for pair in siblings.windows(2) {
-                gaps.push((pair[0].bbox.y0 - pair[1].bbox.y1).max(0.0));
-            }
-            gaps.push((siblings.last().unwrap().bbox.y0 - bottom_boundary).max(0.0));
-        }
-
-        if gaps[0] >= delta_h + MIN_GAP_PT {
-            // The gap immediately below the block absorbs the growth; siblings stay put.
-            gap_adjustments = vec![gaps[0] - delta_h];
-        } else {
-            let sol = solve_gaps(&gaps, MIN_GAP_PT, delta_h)?;
-            if sol.overflow > 0.5 {
-                return Err(PdfDecompError::Reflow(format!(
-                    "insufficient vertical space: need {:.1}pt more, overflow {:.1}pt",
-                    delta_h, sol.overflow
-                )));
-            }
-            let mut cumulative = 0.0f32;
-            for (i, sib) in siblings.iter().enumerate() {
-                let compression = gaps[i] - sol.gaps[i];
-                cumulative += compression;
-                let shift = -delta_h + cumulative;
-                sibling_shifts.push((sib.id, shift));
-                shifted_blocks.push(sib.id);
-            }
-            gap_adjustments = sol.gaps;
-        }
-    } else if options.preserve_layout && delta_h <= 0.0 {
-        // Shrinking only increases the gap below; no sibling movement is needed.
+    let mut chosen: Option<(ReflowResult, f32, VerticalSolution)> = None;
+    let mut last_overflow = 0.0f32;
+    let scales: &[f32] = if options.preserve_layout {
+        &[1.0, 0.98, 0.96, 0.94, 0.92]
     } else {
-        // Non-preserving mode still refuses to cross the hard clip bottom.
-        let new_bottom = block.bbox.y1 - new_height;
-        if new_bottom < region.hard_clip_bounds.y0 - 0.5 {
-            return Err(PdfDecompError::Reflow(
-                "reflowed block crosses the region's hard clip bottom".into(),
-            ));
+        &[1.0]
+    };
+    for &scale in scales {
+        let reflow_input = ReflowInput {
+            text: new_text.to_string(),
+            max_width,
+            max_height: None,
+            font_size_pt: block.style_profile.font_size_pt * scale,
+            line_height_pt: block.style_profile.line_height_pt * scale,
+            letter_spacing_pt: block.style_profile.letter_spacing_pt,
+            word_spacing_pt: block.style_profile.word_spacing_pt,
+            align: block.style_profile.text_align,
+            font_family: layout_family.clone(),
+            font_bytes: layout_bytes.clone(),
+        };
+        let t_reflow = now_ms();
+        let reflow = reflow_text(&reflow_input)?;
+        if timing {
+            eprintln!("[timing] reflow scale {:.2}: {:.2}ms", scale, now_ms() - t_reflow);
+        }
+        if reflow.width > max_width + 0.5 {
+            return Err(PdfDecompError::Reflow(format!(
+                "reflow width {:.2} exceeds hard clip width {:.2}",
+                reflow.width, max_width
+            )));
+        }
+        if !options.preserve_layout {
+            let new_bottom = block.bbox.y1 - reflow.height;
+            if new_bottom < region.hard_clip_bounds.y0 - 0.5 {
+                return Err(PdfDecompError::Reflow(
+                    "reflowed block crosses the region's hard clip bottom".into(),
+                ));
+            }
+            chosen = Some((reflow, scale, VerticalSolution::default()));
+            break;
+        }
+        let delta_h = reflow.height - old_height;
+        let sol = solve_vertical_layout(&block, &region, block_id, delta_h, options)?;
+        last_overflow = sol.overflow;
+        if sol.overflow <= 0.5 {
+            chosen = Some((reflow, scale, sol));
+            break;
+        }
+        if options.allow_overflow_shift && (scale - 0.92).abs() < 1e-6 {
+            chosen = Some((reflow, scale, sol));
+            break;
         }
     }
+    let (reflow, font_scale, vertical) = match chosen {
+        Some(v) => v,
+        None => {
+            return Err(PdfDecompError::Reflow(format!(
+                "insufficient vertical space: overflow {:.1}pt after Tier 2 scaling; allow overflow shift to push siblings down",
+                last_overflow
+            )));
+        }
+    };
+    let gap_adjustments = vertical.gap_adjustments;
+    let shifted_blocks = vertical.shifted_blocks;
+    let sibling_shifts = vertical.sibling_shifts;
+    let overflow_tier = if vertical.overflow > 0.5 {
+        3
+    } else if font_scale < 0.999 {
+        2
+    } else {
+        1
+    };
+    let overflow_pt = vertical.overflow;
 
     // 4. Redact old text operators and re-emit shifted/partial glyphs.
     let operations = tokenize_content(&page.content_bytes)?;
@@ -363,8 +349,11 @@ pub fn fluid_replace_text(
         )
     };
 
+    let mut emit_block = block.clone();
+    emit_block.style_profile.font_size_pt *= font_scale;
+    emit_block.style_profile.line_height_pt *= font_scale;
     let new_text_ops = emit_reflowed_block(
-        &block,
+        &emit_block,
         &reflow,
         original_encoder.as_ref(),
         fallback_encoder.as_ref(),
@@ -446,6 +435,89 @@ pub fn fluid_replace_text(
         tz_scale,
         shifted_blocks,
         gap_adjustments,
+        font_scale,
+        overflow_tier,
+        overflow_pt,
+    })
+}
+
+#[derive(Debug, Clone, Default)]
+struct VerticalSolution {
+    gap_adjustments: Vec<f32>,
+    sibling_shifts: Vec<(NodeId, f32)>,
+    shifted_blocks: Vec<NodeId>,
+    overflow: f32,
+}
+
+fn solve_vertical_layout(
+    block: &SemanticBlock,
+    region: &LayoutRegion,
+    block_id: NodeId,
+    delta_h: f32,
+    options: &PatchOptions,
+) -> Result<VerticalSolution> {
+    if !options.preserve_layout || delta_h <= 0.0 {
+        return Ok(VerticalSolution::default());
+    }
+    let mut sorted_blocks = region.blocks.clone();
+    sorted_blocks.sort_by(|a, b| {
+        b.bbox
+            .y1
+            .partial_cmp(&a.bbox.y1)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let target_pos = sorted_blocks
+        .iter()
+        .position(|b| b.id == block_id)
+        .ok_or_else(|| PdfDecompError::Patch("target block missing from region".into()))?;
+    let all_below: Vec<SemanticBlock> = sorted_blocks[target_pos + 1..].to_vec();
+    let mut siblings: Vec<SemanticBlock> = Vec::new();
+    let mut bottom_boundary = region.hard_clip_bounds.y0;
+    for sib in all_below {
+        if sib.kind == BlockKind::Footnote {
+            bottom_boundary = sib.bbox.y1;
+            break;
+        }
+        siblings.push(sib);
+    }
+    let mut gaps: Vec<f32> = Vec::new();
+    if siblings.is_empty() {
+        gaps.push((block.bbox.y0 - bottom_boundary).max(0.0));
+    } else {
+        gaps.push((block.bbox.y0 - siblings[0].bbox.y1).max(0.0));
+        for pair in siblings.windows(2) {
+            gaps.push((pair[0].bbox.y0 - pair[1].bbox.y1).max(0.0));
+        }
+        gaps.push((siblings.last().unwrap().bbox.y0 - bottom_boundary).max(0.0));
+    }
+    if gaps[0] >= delta_h + MIN_GAP_PT {
+        return Ok(VerticalSolution {
+            gap_adjustments: vec![gaps[0] - delta_h],
+            ..Default::default()
+        });
+    }
+    let sol = solve_gaps(&gaps, MIN_GAP_PT, delta_h)?;
+    if sol.overflow > 0.5 && !options.allow_overflow_shift {
+        return Ok(VerticalSolution {
+            overflow: sol.overflow,
+            ..Default::default()
+        });
+    }
+    let mut cumulative = 0.0f32;
+    let mut sibling_shifts = Vec::new();
+    let mut shifted_blocks = Vec::new();
+    for (i, sib) in siblings.iter().enumerate() {
+        let compression = gaps[i] - sol.gaps[i];
+        cumulative += compression;
+        let shift = -delta_h + cumulative;
+        sibling_shifts.push((sib.id, shift));
+        shifted_blocks.push(sib.id);
+    }
+    Ok(VerticalSolution {
+        gap_adjustments: sol.gaps,
+        sibling_shifts,
+        shifted_blocks,
+        overflow: sol.overflow,
     })
 }
 

@@ -38,9 +38,13 @@ pub fn solve_gaps(original_gaps: &[f32], min_gap: f32, delta_h: f32) -> Result<G
     }
     let originals: Vec<f64> = original_gaps.iter().map(|g| (*g).max(0.0) as f64).collect();
     let min_gap = min_gap.max(0.0) as f64;
+    let floors: Vec<f64> = originals
+        .iter()
+        .map(|g| (g * 0.65).max(min_gap))
+        .collect();
     let total_original: f64 = originals.iter().sum();
     let requested = total_original - delta_h as f64;
-    let floor = min_gap * n as f64;
+    let floor: f64 = floors.iter().sum();
     let (target, overflow) = if requested < floor {
         (floor, floor - requested)
     } else {
@@ -52,8 +56,8 @@ pub fn solve_gaps(original_gaps: &[f32], min_gap: f32, delta_h: f32) -> Result<G
     let mut constraints = Vec::new();
 
     for (i, &var) in vars.iter().enumerate() {
-        constraints.push(var |GE(REQUIRED)| min_gap);
-        constraints.push(var |LE(REQUIRED)| originals[i].max(min_gap));
+        constraints.push(var |GE(REQUIRED)| floors[i]);
+        constraints.push(var |LE(REQUIRED)| originals[i].max(floors[i]));
         constraints.push(var |EQ(WEAK)| originals[i]);
     }
     // Proportional compression: gap_i / orig_i == gap_j / orig_j.

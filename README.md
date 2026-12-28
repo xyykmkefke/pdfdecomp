@@ -130,13 +130,13 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - `python scripts/regression.py`：31/31 passed（30 份要求样本 + 50 页基准）
   - 每份文本样本：解析 → 同长度替换 → `qpdf --check` → PyMuPDF 打开/文本提取 → 目标块外像素差为 0
   - 每份扫描样本：OCR 识别 → 行级修补重排 → 修补框外像素差为 0 → 增量替换图像 XObject 并通过 `qpdf --check`
-  - 性能门禁：50 页解析平均 ~198ms（<250ms），编辑平均 ~12.1ms（<15ms）
+  - 性能门禁：50 页解析平均 ~178–198ms（<250ms），编辑平均 ~9.7–12.1ms（<15ms）
 - `python scripts/real_pdf_regression.py`：10/10 passed（6 篇 arXiv 论文 + IRS 1040/W-4/W-9/Pub 15）
   - 覆盖 2–100 页、双栏/表单/大文件；替换后 `qpdf --check`、PyMuPDF 打开/文本提取、目标块外像素稳定
 - 浏览器 E2E（`node scripts/e2e-browser.mjs`，Edge CDP）：11/11 passed
   - 打开、双击编辑、实时重排预览、`Ctrl+Enter` 提交、Portal 抽拉/关闭、保存 PDF
   - WebGPU 后端在启用 `--enable-unsafe-webgpu` 的 Edge 中验证通过；无 GPU 时自动回退 Canvas2D
-  - 扫描页 OCR 行框与行级修补在浏览器中验证通过；优化后 WASM（12.17 MB）在浏览器中验证通过
+  - 扫描页 OCR 行框与行级修补在浏览器中验证通过；优化后 WASM（12.17 MB）在浏览器中验证通过；渲染数据通过 `prepare_render_buffer` 零拷贝线性内存视图读取
 - Edge 扩展：加载后访问 `.pdf` 成功重定向到 `viewer.html?src=…` 并渲染文档；选项页可关闭/开启重定向并同步 DNR 规则
 - 单文件 HTML：`file://` 离线打开并渲染成功；「导出状态」生成 `pdfdecomp-state/v1` JSON
 - MCP：`initialize` / `tools/list` / `inspect_document_structure` / `fluid_replace_text` / `extract_semantic_links` 验证通过，输出通过 `qpdf --check`
@@ -146,6 +146,7 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 
 - 回退字体为紧凑子集（ASCII/拉丁/标点 + 常用 3500 汉字 + 样本与生僻字），超出覆盖范围的字符会返回字体错误。
 - 扫描页 OCR 为轻量 ASCII 模板匹配（Otsu 阈值、逐行字号估计、双线性去斜、粘连字形拆分、i/I 点隙判别）；无倾斜样本可完整识别正文，1.2° 倾斜样本仍有少量 b/h、i/I、0/U 混淆；扫描页修补结果会以增量更新替换图像 XObject 并随 `Ctrl+S` 保存。
+- 溢出吸收：Tier 1 间距下限为原间距 65%；Tier 2 字号/行距按 98%/96%/94%/92% 逐级缩放；Tier 3 在编辑器显示琥珀色虚线预警与「向下顺延并提交」按钮。
 - 长文本编辑触发 Cassowary 兄弟段落顺移时，仅移动同区域文本块；跨区域（如表格）重叠由硬裁剪边界保护，空间不足时返回错误。
 - Tauri 壳已完成 `cargo check`、release 构建与 NSIS 安装包构建；预编译二进制位于 `packages/shell-desktop/dist/pdfdecomp-desktop.exe`，安装包位于 `packages/shell-desktop/dist/PdfDecomp_0.1.0_x64-setup.exe` 与 `release/`。
 - 仓库已初始化 git 并配置 GitHub Actions CI；未推送远程、未创建 PR。

@@ -154,8 +154,11 @@ try {
     el.innerText = ${JSON.stringify(newText)};
     el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'x' }));
   })()`);
-  await sleep(400);
-  const badge = await cdp.eval(`document.querySelector('.editor-badge')?.textContent || ''`);
+  const badge = await waitFor(
+    () => cdp.eval(`(() => { const t = document.querySelector('.editor-badge')?.textContent || ''; return /行/.test(t) ? t : ''; })()`),
+    'preview reflow badge',
+    5000,
+  );
   check('preview reflow badge', /行/.test(badge), badge);
   await cdp.screenshot('02-editor-preview.png');
   await cdp.keyChord(2, 'Enter', 'Enter', 13);

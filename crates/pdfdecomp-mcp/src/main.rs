@@ -192,6 +192,10 @@ fn fluid_replace_text(args: &Value) -> Result<Value, String> {
         .get("preserve_layout")
         .and_then(|v| v.as_bool())
         .unwrap_or(true);
+    let allow_overflow_shift = args
+        .get("allow_overflow_shift")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let output_path = match args.get("output_path").and_then(|v| v.as_str()) {
         Some(p) => PathBuf::from(p),
         None => {
@@ -207,6 +211,7 @@ fn fluid_replace_text(args: &Value) -> Result<Value, String> {
         preserve_layout,
         allow_fallback: true,
         refresh_ir: true,
+        allow_overflow_shift,
     };
     let outcome = session
         .replace_text(block_id, new_text, &options)
@@ -223,6 +228,9 @@ fn fluid_replace_text(args: &Value) -> Result<Value, String> {
         "tz_scale": outcome.tz_scale,
         "shifted_blocks": outcome.shifted_blocks,
         "gap_adjustments": outcome.gap_adjustments,
+        "font_scale": outcome.font_scale,
+        "overflow_tier": outcome.overflow_tier,
+        "overflow_pt": outcome.overflow_pt,
         "reflow": {
             "engine": outcome.reflow.engine,
             "line_count": outcome.reflow.line_count,

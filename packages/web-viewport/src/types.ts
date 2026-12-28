@@ -138,6 +138,9 @@ export interface PatchOutcome {
   tz_scale: number;
   shifted_blocks: number[];
   gap_adjustments: number[];
+  font_scale: number;
+  overflow_tier: number;
+  overflow_pt: number;
   reflow: {
     engine: string;
     line_count: number;

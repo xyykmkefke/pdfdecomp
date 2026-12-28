@@ -1,8 +1,10 @@
 import type { BlockSummary, ReflowResult } from './types';
 
+export type CommitResult = 'committed' | 'needs_shift' | 'failed';
+
 export interface FluidEditorCallbacks {
   onPreview: (blockId: number, text: string) => Promise<ReflowResult | null>;
-  onCommit: (block: BlockSummary, text: string) => Promise<void>;
+  onCommit: (block: BlockSummary, text: string, allowShift: boolean) => Promise<CommitResult>;
   onCancel: () => void;
 }
 
@@ -13,6 +15,7 @@ export class FluidEditor {
   private originalText = '';
   private previewTimer = 0;
   private committing = false;
+  private overflowWarning = false;
   private callbacks: FluidEditorCallbacks;
   private zoom = 1;
 
@@ -29,6 +32,7 @@ export class FluidEditor {
     this.block = block;
     this.originalText = block.text;
     this.zoom = zoom;
+    this.overflowWarning = false;
 
     const el = document.createElement('div');
     el.className = 'fluid-editor';
@@ -99,6 +103,7 @@ export class FluidEditor {
       const text = this.el.innerText.replace(/\n$/, '');
       const result = await this.callbacks.onPreview(this.block.block_id, text);
       if (!result || !this.el || !this.badge) return;
+      this.clearOverflowWarning();
       const overflow = result.overflow ? ' · 溢出' : '';
       this.badge.textContent = `${result.line_count} 行 · ${result.engine}${overflow} · Ctrl+Enter 提交`;
       const lineHeight = Math.max(9, this.block.font_size_pt * this.zoom) * 1.35;
@@ -108,7 +113,7 @@ export class FluidEditor {
     }, 120);
   }
 
-  async commit(): Promise<void> {
+  async commit(allowShift = false): Promise<void> {
     if (!this.el || !this.block || this.committing) return;
     const block = this.block;
     const text = this.el.innerText.replace(/\n$/, '');
@@ -118,11 +123,43 @@ export class FluidEditor {
     }
     this.committing = true;
     try {
-      await this.callbacks.onCommit(block, text);
+      const result = await this.callbacks.onCommit(block, text, allowShift);
+      if (result === 'committed') {
+        this.close();
+      } else if (result === 'needs_shift') {
+        this.showOverflowWarning();
+      }
     } finally {
       this.committing = false;
-      this.close();
     }
+  }
+
+  private clearOverflowWarning(): void {
+    this.overflowWarning = false;
+    this.el?.classList.remove('overflow-warning');
+    this.badge?.classList.remove('overflow-warning');
+  }
+
+  private showOverflowWarning(): void {
+    if (!this.el || !this.badge) return;
+    this.overflowWarning = true;
+    this.el.classList.add('overflow-warning');
+    this.badge.classList.add('overflow-warning');
+    this.badge.textContent = '空间不足 · 可向下顺延 ';
+    const btn = document.createElement('button');
+    btn.className = 'overflow-confirm';
+    btn.textContent = '向下顺延并提交';
+    btn.addEventListener('mousedown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+    btn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      void this.commit(true);
+    });
+    this.badge.appendChild(btn);
+    this.positionBadge();
   }
 
   cancel(): void {

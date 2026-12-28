@@ -91,13 +91,11 @@ pub fn get_page_render_data(page_index: u32) -> Result<String, JsValue> {
 /// pointer in wasm linear memory. JS can create a zero-copy Uint8Array view.
 #[wasm_bindgen]
 pub fn prepare_render_buffer() -> Result<u32, JsValue> {
-    with_session(|s| {
-        let json = serde_json::to_string(&s.render_data()).map_err(js_err)?;
-        STATE.with(|cell| {
-            let mut state = cell.borrow_mut();
-            state.render_buffer = json.into_bytes();
-            Ok(state.render_buffer.as_ptr() as u32)
-        })
+    let json = with_session(|s| serde_json::to_string(&s.render_data()).map_err(js_err))?;
+    STATE.with(|cell| {
+        let mut state = cell.borrow_mut();
+        state.render_buffer = json.into_bytes();
+        Ok(state.render_buffer.as_ptr() as u32)
     })
 }
 
@@ -118,10 +116,21 @@ pub fn preview_reflow(block_id: u64, new_text: &str) -> Result<String, JsValue> 
 /// are available through `get_last_output_bytes`.
 #[wasm_bindgen]
 pub fn replace_text(block_id: u64, new_text: &str, preserve_layout: bool) -> Result<String, JsValue> {
+    replace_text_with_options(block_id, new_text, preserve_layout, false)
+}
+
+#[wasm_bindgen]
+pub fn replace_text_with_options(
+    block_id: u64,
+    new_text: &str,
+    preserve_layout: bool,
+    allow_overflow_shift: bool,
+) -> Result<String, JsValue> {
     let options = PatchOptions {
         preserve_layout,
         allow_fallback: true,
         refresh_ir: true,
+        allow_overflow_shift,
     };
     let outcome = with_session(|s| s.replace_text(block_id, new_text, &options).map_err(js_err))?;
     let summary = with_session(|s| serde_json::to_string(&s.summary()).map_err(js_err))?;
@@ -131,6 +140,9 @@ pub fn replace_text(block_id: u64, new_text: &str, preserve_layout: bool) -> Res
         "tz_scale": outcome.tz_scale,
         "shifted_blocks": outcome.shifted_blocks,
         "gap_adjustments": outcome.gap_adjustments,
+        "font_scale": outcome.font_scale,
+        "overflow_tier": outcome.overflow_tier,
+        "overflow_pt": outcome.overflow_pt,
         "reflow": {
             "engine": outcome.reflow.engine,
             "line_count": outcome.reflow.line_count,

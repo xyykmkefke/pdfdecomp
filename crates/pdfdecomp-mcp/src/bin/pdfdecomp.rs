@@ -48,6 +48,8 @@ enum Commands {
         no_fallback: bool,
         #[arg(long)]
         no_refresh: bool,
+        #[arg(long)]
+        allow_overflow_shift: bool,
     },
     /// Measure parse and edit latency.
     Bench {
@@ -139,12 +141,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             no_preserve_layout,
             no_fallback,
             no_refresh,
+            allow_overflow_shift,
         } => {
             let mut session = DocumentSession::open_path(&pdf)?;
             let options = PatchOptions {
                 preserve_layout: !no_preserve_layout,
                 allow_fallback: !no_fallback,
                 refresh_ir: !no_refresh,
+                allow_overflow_shift,
             };
             let started = Instant::now();
             let outcome = session.replace_text(block_id, &new_text, &options)?;
@@ -159,6 +163,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "tz_scale": outcome.tz_scale,
                 "shifted_blocks": outcome.shifted_blocks,
                 "gap_adjustments": outcome.gap_adjustments,
+                "font_scale": outcome.font_scale,
+                "overflow_tier": outcome.overflow_tier,
+                "overflow_pt": outcome.overflow_pt,
                 "reflow": {
                     "engine": outcome.reflow.engine,
                     "line_count": outcome.reflow.line_count,
