@@ -1,0 +1,30 @@
+# Rust build output
+/target/
+**/target/
+
+# Node dependencies and local package metadata
+node_modules/
+package-lock.json
+*.log
+
+# Generated web / shell artifacts
+packages/web-viewport/dist/
+packages/web-viewport/src/wasm/pkg/
+packages/shell-edge-ext/assets/
+packages/shell-edge-ext/viewer.html
+packages/shell-desktop/ui/
+packages/shell-desktop/dist/
+packages/shell-desktop/src-tauri/gen/
+packages/html-bundler/out/
+
+# Test outputs and downloaded real-world PDF corpus
+tests/regression_out/
+tests/real_regression_out/
+tests/e2e_out/
+tests/real_pdfs/
+shot-*.png
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.workbuddy-ai/

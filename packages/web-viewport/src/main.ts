@@ -1,0 +1,615 @@
+import { FluidEditor } from './editor';
+import { fontStackForPdfFont, localFontsSupported, requestLocalFonts } from './local-fonts';
+import { SpatialRenderer, type OcrBox } from './renderer';
+import type {
+  BlockSummary,
+  DocumentSummary,
+  PageRenderData,
+  PatchOutcome,
+  ReflowResult,
+  SemanticLink,
+} from './types';
+import { initWasm, wasm } from './wasm';
+
+interface FileSystemWritableFileStream {
+  write(data: BufferSource | Blob | string): Promise<void>;
+  close(): Promise<void>;
+}
+
+interface FileSystemFileHandle {
+  name: string;
+  createWritable(): Promise<FileSystemWritableFileStream>;
+  getFile(): Promise<File>;
+}
+
+interface OpenFilePickerOptions {
+  types?: { description?: string; accept: Record<string, string[]> }[];
+  multiple?: boolean;
+}
+
+interface SaveFilePickerOptions {
+  suggestedName?: string;
+  types?: { description?: string; accept: Record<string, string[]> }[];
+}
+
+interface WindowWithFileSystem extends Window {
+  showOpenFilePicker?: (options?: OpenFilePickerOptions) => Promise<FileSystemFileHandle[]>;
+  showSaveFilePicker?: (options?: SaveFilePickerOptions) => Promise<FileSystemFileHandle>;
+  __PDFDECOMP_OPEN_BYTES__?: ArrayBuffer | Uint8Array;
+  __PDFDECOMP_OPEN_NAME__?: string;
+  __PDFDECOMP_FILE_HANDLE__?: FileSystemFileHandle;
+  __TAURI__?: { core?: { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> } };
+}
+
+const canvas = document.getElementById('canvas') as HTMLCanvasElement;
+const statusEl = document.getElementById('status') as HTMLDivElement;
+const hintEl = document.getElementById('hint') as HTMLDivElement;
+const toastEl = document.getElementById('toast') as HTMLDivElement;
+const fileInput = document.getElementById('file-input') as HTMLInputElement;
+const pageInfoEl = document.getElementById('page-info') as HTMLSpanElement;
+const btnOpen = document.getElementById('btn-open') as HTMLButtonElement;
+const btnSave = document.getElementById('btn-save') as HTMLButtonElement;
+const btnSaveAs = document.getElementById('btn-save-as') as HTMLButtonElement;
+const btnFit = document.getElementById('btn-fit') as HTMLButtonElement;
+const btnFitAll = document.getElementById('btn-fit-all') as HTMLButtonElement;
+const btnOcr = document.getElementById('btn-ocr') as HTMLButtonElement;
+const btnState = document.getElementById('btn-state') as HTMLButtonElement;
+const btnReset = document.getElementById('btn-reset') as HTMLButtonElement;
+
+let renderer: SpatialRenderer;
+let editor: FluidEditor;
+let summary: DocumentSummary | null = null;
+let pages: PageRenderData[] = [];
+let blocks: BlockSummary[] = [];
+let links: SemanticLink[] = [];
+let fileName = 'document.pdf';
+let fileHandle: FileSystemFileHandle | null = null;
+let lastPatch: PatchOutcome | null = null;
+let toastTimer = 0;
+let ocrState: { pageIndex: number; png: Uint8Array; bitmap: ImageBitmap } | null = null;
+let localFontsReady = false;
+
+function bytesToBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
+
+function bytesToBlob(bytes: Uint8Array, type: string): Blob {
+  return new Blob([bytesToBuffer(bytes)], { type });
+}
+
+function promptText(title: string, initial: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    const box = document.createElement('div');
+    box.className = 'modal-box';
+    const label = document.createElement('div');
+    label.className = 'modal-title';
+    label.textContent = title;
+    const input = document.createElement('input');
+    input.className = 'modal-input';
+    input.value = initial;
+    const actions = document.createElement('div');
+    actions.className = 'modal-actions';
+    const cancel = document.createElement('button');
+    cancel.textContent = '取消';
+    const ok = document.createElement('button');
+    ok.textContent = '确定';
+    ok.className = 'primary';
+    actions.append(cancel, ok);
+    box.append(label, input, actions);
+    overlay.append(box);
+    document.body.append(overlay);
+    const finish = (value: string | null) => {
+      overlay.remove();
+      resolve(value);
+    };
+    ok.addEventListener('click', () => finish(input.value));
+    cancel.addEventListener('click', () => finish(null));
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        finish(input.value);
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        finish(null);
+      }
+    });
+    overlay.addEventListener('mousedown', (ev) => {
+      if (ev.target === overlay) finish(null);
+    });
+    requestAnimationFrame(() => {
+      input.focus();
+      input.select();
+    });
+  });
+}
+
+function toast(text: string, duration = 2600): void {
+  toastEl.textContent = text;
+  toastEl.classList.add('show');
+  if (toastTimer) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), duration);
+}
+
+function setStatus(text: string): void {
+  statusEl.textContent = text;
+}
+
+function updateStatus(): void {
+  const backend = renderer.getBackend();
+  const fps = Math.round(renderer.getFps());
+  const parts = [`PdfDecomp`, backend === 'webgpu' ? 'WebGPU' : 'Canvas2D'];
+  if (summary) {
+    parts.push(`${summary.page_count} 页`, `${summary.editable_block_count} 可编辑块`, `${summary.semantic_link_count} 语义链接`);
+    if (summary.patch_count > 0) parts.push(`${summary.patch_count} 处补丁`);
+  }
+  if (fps > 0) parts.push(`${fps} fps`);
+  setStatus(parts.join(' · '));
+}
+
+function updatePageInfo(): void {
+  if (pages.length === 0) {
+    pageInfoEl.textContent = '';
+    return;
+  }
+  const cam = renderer.getCamera();
+  const cx = (canvas.clientWidth / 2 - cam.panX) / cam.zoom;
+  const cy = (canvas.clientHeight / 2 - cam.panY) / cam.zoom;
+  let current = 0;
+  let best = Infinity;
+  for (const p of renderer.placements) {
+    const dx = Math.max(p.x - cx, 0, cx - (p.x + p.width));
+    const dy = Math.max(p.y - cy, 0, cy - (p.y + p.height));
+    const d = dx * dx + dy * dy;
+    if (d < best) {
+      best = d;
+      current = p.pageIndex;
+    }
+  }
+  pageInfoEl.textContent = `第 ${current + 1} / ${pages.length} 页 · ${Math.round(cam.zoom * 100)}%`;
+}
+
+function refreshFromWasm(resetCamera: boolean): void {
+  summary = JSON.parse(wasm.get_summary()) as DocumentSummary;
+  pages = JSON.parse(wasm.get_render_data()) as PageRenderData[];
+  blocks = JSON.parse(wasm.get_blocks()) as BlockSummary[];
+  links = JSON.parse(wasm.get_links()) as SemanticLink[];
+  if (resetCamera) {
+    renderer.setDocument(pages, blocks, links);
+  } else {
+    renderer.refreshDocument(pages, blocks, links);
+  }
+  btnOcr.hidden = summary.scanned_page_count === 0;
+  updateStatus();
+  updatePageInfo();
+}
+
+async function openPdfBytes(bytes: Uint8Array, name: string, handle: FileSystemFileHandle | null = null): Promise<void> {
+  try {
+    setStatus('解析 PDF…');
+    const t0 = performance.now();
+    wasm.open_document(bytes);
+    fileName = name || 'document.pdf';
+    fileHandle = handle;
+    lastPatch = null;
+    ocrState = null;
+    renderer.clearOcrLayer();
+    refreshFromWasm(true);
+    const ms = Math.round(performance.now() - t0);
+    hintEl.classList.add('hidden');
+    toast(`已打开 ${fileName} · ${summary?.page_count ?? 0} 页 · ${ms}ms`);
+    if (localFontsSupported() && !localFontsReady) {
+      localFontsReady = true;
+      void requestLocalFonts();
+    }
+  } catch (err) {
+    console.error(err);
+    setStatus('打开失败');
+    toast(`打开失败：${err instanceof Error ? err.message : String(err)}`, 5000);
+  }
+}
+
+async function openFile(file: File, handle: FileSystemFileHandle | null = null): Promise<void> {
+  const buf = await file.arrayBuffer();
+  await openPdfBytes(new Uint8Array(buf), file.name, handle);
+}
+
+async function openWithPicker(): Promise<void> {
+  const w = window as WindowWithFileSystem;
+  if (w.showOpenFilePicker) {
+    try {
+      const [handle] = await w.showOpenFilePicker({
+        types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }],
+        multiple: false,
+      });
+      const file = await handle.getFile();
+      await openFile(file, handle);
+      return;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      console.warn('showOpenFilePicker failed, falling back to input', err);
+    }
+  }
+  fileInput.click();
+}
+
+async function savePdf(saveAs: boolean): Promise<void> {
+  if (!summary) {
+    toast('没有打开的文档');
+    return;
+  }
+  const bytes = wasm.get_source_bytes();
+  if (!bytes || bytes.length === 0) {
+    toast('没有可保存的内容');
+    return;
+  }
+  const w = window as WindowWithFileSystem;
+  try {
+    if (!saveAs && fileHandle) {
+      const writable = await fileHandle.createWritable();
+      await writable.write(bytesToBuffer(bytes));
+      await writable.close();
+      toast(`已写回 ${fileHandle.name} · ${(bytes.length / 1024).toFixed(1)} KB`);
+      return;
+    }
+    const forceDownload = Boolean((window as unknown as { __PDFDECOMP_FORCE_DOWNLOAD__?: boolean }).__PDFDECOMP_FORCE_DOWNLOAD__);
+    if (!forceDownload && w.showSaveFilePicker) {
+      try {
+        const suggested = fileName.replace(/\.pdf$/i, '') + (saveAs ? '.edited.pdf' : '.pdf');
+        const handle = await w.showSaveFilePicker({
+          suggestedName: suggested,
+          types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }],
+        });
+        const writable = await handle.createWritable();
+        await writable.write(bytesToBuffer(bytes));
+        await writable.close();
+        fileHandle = handle;
+        fileName = handle.name;
+        toast(`已保存 ${handle.name} · ${(bytes.length / 1024).toFixed(1)} KB`);
+        return;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        console.warn('showSaveFilePicker failed, falling back to download', err);
+      }
+    }
+    const tauri = w.__TAURI__;
+    if (tauri?.core?.invoke) {
+      try {
+        let binary = '';
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+        }
+        const saved = await tauri.core.invoke('save_pdf', {
+          name: fileName.replace(/\.pdf$/i, '') + '.edited.pdf',
+          bytesB64: btoa(binary),
+        });
+        toast(`已保存到 ${String(saved)}`);
+        return;
+      } catch (err) {
+        console.warn('Tauri save_pdf failed, falling back to download', err);
+      }
+    }
+    const blob = bytesToBlob(bytes, 'application/pdf');
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName.replace(/\.pdf$/i, '') + '.edited.pdf';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast(`已下载 ${a.download} · ${(bytes.length / 1024).toFixed(1)} KB`);
+  } catch (err) {
+    console.error(err);
+    toast(`保存失败：${err instanceof Error ? err.message : String(err)}`, 5000);
+  }
+}
+
+function exportState(): void {
+  if (!summary) {
+    toast('没有打开的文档');
+    return;
+  }
+  try {
+    const ir = JSON.parse(wasm.get_document_ir()) as { patch_history?: unknown[] };
+    const bundle = (window as unknown as { __PDFDECOMP_BUNDLE_STATE__?: unknown }).__PDFDECOMP_BUNDLE_STATE__ ?? null;
+    const payload = {
+      format: 'pdfdecomp-state/v1',
+      exported_at: new Date().toISOString(),
+      bundle,
+      summary,
+      patch_history: ir.patch_history ?? [],
+    };
+    const blob = bytesToBlob(new TextEncoder().encode(JSON.stringify(payload, null, 2)), 'application/json');
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName.replace(/\.pdf$/i, '') + '.pdfdecomp-state.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast(`已导出状态 · ${payload.patch_history.length} 条补丁`);
+  } catch (err) {
+    console.error(err);
+    toast(`导出状态失败：${err instanceof Error ? err.message : String(err)}`, 5000);
+  }
+}
+
+function openEditor(block: BlockSummary, rect: { x: number; y: number; w: number; h: number }): void {
+  const serif = /serif|times|song|simsun|ming|roman|宋/i.test(block.font_name);
+  const stack = fontStackForPdfFont(block.font_name, serif);
+  editor.open(block, rect, renderer.getCamera().zoom, stack);
+}
+
+function groupOcrLines(boxes: OcrBox[]): OcrBox[] {
+  const sorted = [...boxes].sort((a, b) => (a.y0 + a.y1) / 2 - (b.y0 + b.y1) / 2 || a.x0 - b.x0);
+  const lines: OcrBox[][] = [];
+  for (const box of sorted) {
+    const cy = (box.y0 + box.y1) / 2;
+    const h = box.y1 - box.y0;
+    let target: OcrBox[] | null = null;
+    for (const line of lines) {
+      const lcy = line.reduce((sum, b) => sum + (b.y0 + b.y1) / 2, 0) / line.length;
+      const lh = Math.max(...line.map((b) => b.y1 - b.y0));
+      if (Math.abs(cy - lcy) < Math.max(h, lh) * 0.55) {
+        target = line;
+        break;
+      }
+    }
+    if (target) target.push(box);
+    else lines.push([box]);
+  }
+  return lines.map((line) => {
+    line.sort((a, b) => a.x0 - b.x0);
+    const heights = line
+      .map((b) => b.y1 - b.y0)
+      .filter((h) => h >= 6)
+      .sort((a, b) => a - b);
+    const maxHeight = heights.length > 0 ? heights[heights.length - 1] : 16;
+    const spaceThreshold = maxHeight * 0.29;
+    let text = '';
+    let prev: OcrBox | null = null;
+    for (const b of line) {
+      if (prev && b.x0 - prev.x1 > spaceThreshold) text += ' ';
+      text += b.text;
+      prev = b;
+    }
+    return {
+      x0: Math.min(...line.map((b) => b.x0)),
+      y0: Math.min(...line.map((b) => b.y0)),
+      x1: Math.max(...line.map((b) => b.x1)),
+      y1: Math.max(...line.map((b) => b.y1)),
+      text,
+      angle_deg: line[0].angle_deg,
+      ink_rgb: line[0].ink_rgb,
+    };
+  });
+}
+
+async function runOcrOnPage(pageIndex: number): Promise<void> {
+  try {
+    const png = wasm.get_page_image_png(pageIndex);
+    if (!png || png.length === 0) {
+      toast('该页没有可解码的扫描图像');
+      return;
+    }
+    const bitmap = await createImageBitmap(bytesToBlob(png, 'image/png'));
+    const ocrFontSize = Math.max(12, Math.round(bitmap.height / 60));
+    const glyphBoxes = JSON.parse(wasm.ocr_png(png, ocrFontSize)) as OcrBox[];
+    const boxes = groupOcrLines(glyphBoxes);
+    renderer.setOcrLayer(pageIndex, bitmap.width, bitmap.height, boxes);
+    ocrState = { pageIndex, png, bitmap };
+    toast(`OCR 识别到 ${boxes.length} 行文本（${glyphBoxes.length} 字形）· 点击行框进行修补替换`);
+  } catch (err) {
+    console.error(err);
+    toast(`OCR 失败：${err instanceof Error ? err.message : String(err)}`, 5000);
+  }
+}
+
+async function handleOcrBoxClick(pageIndex: number, box: OcrBox): Promise<void> {
+  if (!ocrState || ocrState.pageIndex !== pageIndex) return;
+  const next = await promptText(`修补并替换 "${box.text}" 为：`, box.text);
+  if (next == null || next === box.text) return;
+  try {
+    const outPng = wasm.edit_scanned_png(
+      ocrState.png,
+      Math.round(box.x0),
+      Math.round(box.y0),
+      Math.round(box.x1),
+      Math.round(box.y1),
+      next,
+      Math.max(10, (box.y1 - box.y0) * 1.15),
+    );
+    const bitmap = await createImageBitmap(bytesToBlob(outPng, 'image/png'));
+    renderer.setScannedBitmap(pageIndex, bitmap);
+    renderer.clearOcrLayer();
+    ocrState = null;
+    const updated = JSON.parse(wasm.replace_scanned_image(pageIndex, outPng)) as DocumentSummary;
+    summary = updated;
+    updateStatus();
+    toast('已修补扫描页并重排文字 · 可 Ctrl+S 保存');
+  } catch (err) {
+    console.error(err);
+    toast(`修补失败：${err instanceof Error ? err.message : String(err)}`, 5000);
+  }
+}
+
+async function bootstrap(): Promise<void> {
+  renderer = new SpatialRenderer(canvas, {
+    onStatus: (text) => setStatus(text),
+    onEditBlock: (block, rect) => openEditor(block, rect),
+    onPortalChange: () => {
+      updateStatus();
+    },
+    onOcrBoxClick: (pageIndex, box) => {
+      void handleOcrBoxClick(pageIndex, box);
+    },
+  });
+
+  editor = new FluidEditor({
+    onPreview: async (blockId, text) => {
+      try {
+        return JSON.parse(wasm.preview_reflow(BigInt(blockId), text)) as ReflowResult;
+      } catch (err) {
+        console.warn('preview_reflow failed', err);
+        return null;
+      }
+    },
+    onCommit: async (block, text) => {
+      try {
+        const t0 = performance.now();
+        const outcome = JSON.parse(wasm.replace_text(BigInt(block.block_id), text, true)) as PatchOutcome;
+        lastPatch = outcome;
+        renderer.setSelectedBlock(null);
+        refreshFromWasm(false);
+        const ms = (performance.now() - t0).toFixed(1);
+        const shift = outcome.shifted_blocks.length > 0 ? ` · 顺移 ${outcome.shifted_blocks.length} 块` : '';
+        const fallback = outcome.fallback_font_used ? ' · 回退字体' : '';
+        toast(`已替换 · ${outcome.reflow.line_count} 行 · ${ms}ms${shift}${fallback}`);
+      } catch (err) {
+        console.error(err);
+        toast(`替换失败：${err instanceof Error ? err.message : String(err)}`, 5000);
+      }
+    },
+    onCancel: () => {
+      renderer.setSelectedBlock(null);
+    },
+  });
+
+  await initWasm();
+  setStatus(`PdfDecomp ${wasm.core_version()} · 就绪`);
+  (window as unknown as { __pdfdecomp?: unknown }).__pdfdecomp = {
+    renderer,
+    editor,
+    state: () => ({ summary, pages, blocks, links, lastPatch }),
+    openPdfBytes,
+    savePdf,
+    wasm,
+  };
+
+  btnOpen.addEventListener('click', () => void openWithPicker());
+  btnSave.addEventListener('click', () => void savePdf(false));
+  btnSaveAs.addEventListener('click', () => void savePdf(true));
+  btnFit.addEventListener('click', () => {
+    renderer.fitPage(currentPageIndex());
+    updatePageInfo();
+  });
+  btnFitAll.addEventListener('click', () => {
+    renderer.fitAll();
+    updatePageInfo();
+  });
+  btnOcr.addEventListener('click', () => {
+    const scanned = pages.find((p) => p.is_scanned_image);
+    const target = scanned ? scanned.page_index : currentPageIndex();
+    void runOcrOnPage(target);
+  });
+  btnState.addEventListener('click', () => exportState());
+  btnReset.addEventListener('click', () => window.location.reload());
+
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files?.[0];
+    if (file) void openFile(file);
+    fileInput.value = '';
+  });
+
+  window.addEventListener('keydown', (ev) => {
+    if (editor.isOpen()) return;
+    const mod = ev.ctrlKey || ev.metaKey;
+    if (mod && ev.key.toLowerCase() === 'o') {
+      ev.preventDefault();
+      void openWithPicker();
+    } else if (mod && ev.key.toLowerCase() === 's') {
+      ev.preventDefault();
+      void savePdf(ev.shiftKey);
+    } else if (ev.key === 'Escape') {
+      renderer.closePortal();
+    } else if (ev.key === 'f' || ev.key === 'F') {
+      renderer.fitPage(currentPageIndex());
+      updatePageInfo();
+    } else if (ev.key === '0') {
+      renderer.fitAll();
+      updatePageInfo();
+    } else if (ev.key === 'PageDown' || ev.key === 'ArrowRight') {
+      renderer.fitPage(Math.min(pages.length - 1, currentPageIndex() + 1));
+      updatePageInfo();
+    } else if (ev.key === 'PageUp' || ev.key === 'ArrowLeft') {
+      renderer.fitPage(Math.max(0, currentPageIndex() - 1));
+      updatePageInfo();
+    }
+  });
+
+  window.addEventListener('dragover', (ev) => {
+    ev.preventDefault();
+  });
+  window.addEventListener('drop', (ev) => {
+    ev.preventDefault();
+    const file = ev.dataTransfer?.files?.[0];
+    if (file && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name))) {
+      void openFile(file);
+    } else if (file) {
+      toast('请拖入 PDF 文件');
+    }
+  });
+
+  window.addEventListener('message', (ev) => {
+    const data = ev.data as { type?: string; bytes?: ArrayBuffer | Uint8Array; name?: string } | null;
+    if (data && data.type === 'pdfdecomp-open' && data.bytes) {
+      const bytes = data.bytes instanceof Uint8Array ? data.bytes : new Uint8Array(data.bytes);
+      void openPdfBytes(bytes, data.name || 'document.pdf', (window as WindowWithFileSystem).__PDFDECOMP_FILE_HANDLE__ ?? null);
+    }
+  });
+
+  window.setInterval(() => {
+    updateStatus();
+    updatePageInfo();
+  }, 500);
+
+  const w = window as WindowWithFileSystem;
+  if (w.__PDFDECOMP_OPEN_BYTES__) {
+    const raw = w.__PDFDECOMP_OPEN_BYTES__;
+    const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+    await openPdfBytes(bytes, w.__PDFDECOMP_OPEN_NAME__ || 'document.pdf', w.__PDFDECOMP_FILE_HANDLE__ ?? null);
+    return;
+  }
+
+  const params = new URLSearchParams(window.location.search);
+  const src = params.get('src');
+  if (src) {
+    try {
+      const response = await fetch(src);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const name = src.split('/').pop()?.split('?')[0] || 'document.pdf';
+      await openPdfBytes(bytes, name);
+    } catch (err) {
+      console.error(err);
+      toast(`加载 ${src} 失败：${err instanceof Error ? err.message : String(err)}`, 5000);
+    }
+  }
+}
+
+function currentPageIndex(): number {
+  if (pages.length === 0) return 0;
+  const cam = renderer.getCamera();
+  const cx = (canvas.clientWidth / 2 - cam.panX) / cam.zoom;
+  const cy = (canvas.clientHeight / 2 - cam.panY) / cam.zoom;
+  let current = 0;
+  let best = Infinity;
+  for (const p of renderer.placements) {
+    const dx = Math.max(p.x - cx, 0, cx - (p.x + p.width));
+    const dy = Math.max(p.y - cy, 0, cy - (p.y + p.height));
+    const d = dx * dx + dy * dy;
+    if (d < best) {
+      best = d;
+      current = p.pageIndex;
+    }
+  }
+  return current;
+}
+
+void bootstrap();

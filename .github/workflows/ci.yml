@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  core-and-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install qpdf and Python test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qpdf
+          python -m pip install --upgrade pip
+          pip install pymupdf numpy pillow
+      - name: Core and GPU unit tests
+        run: |
+          cargo test -p pdfdecomp-core --lib
+          cargo test -p pdfdecomp-gpu
+      - name: Build release CLI and MCP server
+        run: cargo build --release -p pdfdecomp-mcp
+      - name: 31-fixture regression and performance gates
+        run: python scripts/regression.py
+
+  wasm-and-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build WASM package
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.131 --locked
+          cargo build -p pdfdecomp-wasm --target wasm32-unknown-unknown --release
+          wasm-bindgen target/wasm32-unknown-unknown/release/pdfdecomp_wasm.wasm \
+            --out-dir packages/web-viewport/src/wasm/pkg \
+            --target web --out-name pdfdecomp_wasm
+      - name: Build web viewport
+        working-directory: packages/web-viewport
+        run: |
+          npm install
+          npm run build

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PdfDecomp · Living Document Runtime</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="canvas"></canvas>
+    <div id="toolbar">
+      <button id="btn-open" title="Ctrl+O">打开</button>
+      <button id="btn-save" title="Ctrl+S">保存</button>
+      <button id="btn-save-as" title="Ctrl+Shift+S">另存为</button>
+      <button id="btn-fit" title="F">适应页面</button>
+      <button id="btn-fit-all" title="0">全部页面</button>
+      <button id="btn-ocr" hidden>OCR 扫描页</button>
+      <button id="btn-state" title="导出补丁历史与打包状态">导出状态</button>
+      <button id="btn-reset" title="重置为初始文档">重置</button>
+      <span id="page-info"></span>
+    </div>
+    <div id="status" class="status-pill">PdfDecomp</div>
+    <div id="hint" class="hint">拖入 PDF，或按 Ctrl+O 打开 · 双击段落编辑 · 点击引用抽拉 Portal</div>
+    <div id="toast" class="toast"></div>
+    <input id="file-input" type="file" accept="application/pdf" hidden />
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

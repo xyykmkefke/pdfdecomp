@@ -1,0 +1,21 @@
+[package]
+name = "pdfdecomp-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "MCP server and CLI for PdfDecomp"
+
+[dependencies]
+pdfdecomp-core = { path = "../pdfdecomp-core" }
+serde.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+image.workspace = true
+
+[[bin]]
+name = "pdfdecomp"
+path = "src/bin/pdfdecomp.rs"
+
+[[bin]]
+name = "pdfdecomp-mcp"
+path = "src/main.rs"

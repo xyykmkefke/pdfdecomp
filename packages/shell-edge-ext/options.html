@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>PdfDecomp 选项</title>
+    <style>
+      body { font-family: "Segoe UI", "Microsoft YaHei", sans-serif; background: #0e1116; color: #e8edf5; margin: 0; padding: 20px; }
+      .card { max-width: 520px; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 18px; background: #161b23; }
+      h1 { font-size: 16px; margin: 0 0 12px; }
+      label { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 1.5; }
+      input { margin-top: 3px; }
+      p { color: #8b96a8; font-size: 12px; line-height: 1.6; }
+      button { margin-top: 12px; padding: 7px 14px; border-radius: 8px; border: 1px solid rgba(110,168,254,.6); background: rgba(110,168,254,.22); color: #e8edf5; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>PdfDecomp · Living PDF</h1>
+      <label>
+        <input id="redirect" type="checkbox" />
+        <span>自动将 <code>http(s)://…/*.pdf</code> 导航重定向到 PdfDecomp 查看器</span>
+      </label>
+      <p>关闭后，PDF 链接将使用浏览器内置阅读器打开；仍可点击工具栏图标打开 PdfDecomp 查看器并选择本地 PDF。</p>
+      <p>本地 <code>file://</code> PDF 请直接打开查看器后拖入或选择文件。</p>
+      <button id="save">保存设置</button>
+      <span id="status"></span>
+    </div>
+    <script src="options.js"></script>
+  </body>
+</html>

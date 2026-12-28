@@ -1,0 +1,588 @@
+use image::{Rgb, RgbImage};
+
+use crate::error::{PdfDecompError, Result};
+
+#[derive(Debug, Clone)]
+pub struct OcrBox {
+    pub x0: u32,
+    pub y0: u32,
+    pub x1: u32,
+    pub y1: u32,
+    pub text: String,
+    pub angle_deg: f32,
+    pub ink_rgb: [u8; 3],
+}
+
+impl OcrBox {
+    pub fn width(&self) -> u32 {
+        self.x1.saturating_sub(self.x0)
+    }
+
+    pub fn height(&self) -> u32 {
+        self.y1.saturating_sub(self.y0)
+    }
+}
+
+/// Lightweight ASCII OCR for clean scanned lines. It segments glyphs by vertical
+/// projection, deskews each line, and matches normalized soft bitmaps against
+/// templates rasterized from the bundled fallback font.
+pub fn recognize_ascii_line(
+    image: &RgbImage,
+    region: (u32, u32, u32, u32),
+    font_bytes: &[u8],
+    font_size: f32,
+) -> Result<Vec<OcrBox>> {
+    let (x0, y0, x1, y1) = region;
+    let x1 = x1.min(image.width());
+    let y1 = y1.min(image.height());
+    if x1 <= x0 || y1 <= y0 {
+        return Ok(Vec::new());
+    }
+    let font = fontdue::Font::from_bytes(font_bytes, fontdue::FontSettings::default())
+        .map_err(|e| PdfDecompError::Scanner(format!("OCR font: {e}")))?;
+    let cw = (x1 - x0) as usize;
+    let ch = (y1 - y0) as usize;
+    let mut gray = vec![0u8; cw * ch];
+    for y in 0..ch {
+        for x in 0..cw {
+            let p = image.get_pixel(x0 + x as u32, y0 + y as u32);
+            gray[y * cw + x] = (0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32) as u8;
+        }
+    }
+    let threshold = otsu_threshold(&gray);
+    let mut ink = vec![false; cw * ch];
+    let mut soft = vec![0.0f32; cw * ch];
+    let mut ink_sum = [0u64; 3];
+    let mut ink_count = 0u64;
+    let denom = threshold.max(1) as f32;
+    for y in 0..ch {
+        for x in 0..cw {
+            let l = gray[y * cw + x];
+            if l < threshold {
+                ink[y * cw + x] = true;
+                soft[y * cw + x] = ((threshold as f32 - l as f32) / denom).clamp(0.0, 1.0);
+                let p = image.get_pixel(x0 + x as u32, y0 + y as u32);
+                ink_sum[0] += p[0] as u64;
+                ink_sum[1] += p[1] as u64;
+                ink_sum[2] += p[2] as u64;
+                ink_count += 1;
+            }
+        }
+    }
+    if ink_count == 0 {
+        return Ok(Vec::new());
+    }
+    let ink_rgb = [
+        (ink_sum[0] / ink_count) as u8,
+        (ink_sum[1] / ink_count) as u8,
+        (ink_sum[2] / ink_count) as u8,
+    ];
+    let slope = estimate_slope(&ink, cw, ch);
+    let (ink_d, soft_d) = deskew(&ink, &soft, cw, ch, slope);
+
+    let mut col_has_ink = vec![false; cw];
+    for x in 0..cw {
+        for y in 0..ch {
+            if ink_d[y * cw + x] {
+                col_has_ink[x] = true;
+                break;
+            }
+        }
+    }
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut start: Option<usize> = None;
+    for x in 0..cw {
+        if col_has_ink[x] {
+            if start.is_none() {
+                start = Some(x);
+            }
+        } else if let Some(s) = start.take() {
+            spans.push((s, x));
+        }
+    }
+    if let Some(s) = start {
+        spans.push((s, cw));
+    }
+    let mut merged: Vec<(usize, usize)> = Vec::new();
+    for (s, e) in spans {
+        if let Some(last) = merged.last_mut() {
+            if s - last.1 <= 1 && (e - s) <= 3 {
+                last.1 = e;
+                continue;
+            }
+        }
+        merged.push((s, e));
+    }
+
+    let mut glyph_spans: Vec<(usize, usize, usize, usize)> = Vec::new();
+    for (s, e) in merged {
+        if e - s < 2 {
+            continue;
+        }
+        let mut gy0 = ch;
+        let mut gy1 = 0usize;
+        for y in 0..ch {
+            for x in s..e {
+                if ink_d[y * cw + x] {
+                    gy0 = gy0.min(y);
+                    gy1 = gy1.max(y + 1);
+                }
+            }
+        }
+        if gy1 > gy0 {
+            glyph_spans.push((s, e, gy0, gy1));
+        }
+    }
+    let mut bottoms: Vec<usize> = glyph_spans.iter().map(|g| g.3).collect();
+    bottoms.sort_unstable();
+    let baseline = bottoms.get(bottoms.len() / 2).copied().unwrap_or(ch) as f32;
+    let max_glyph_h = glyph_spans
+        .iter()
+        .map(|g| g.3.saturating_sub(g.2))
+        .max()
+        .unwrap_or(0);
+    let line_font_size = if max_glyph_h >= 6 {
+        (max_glyph_h as f32 / 0.80).clamp(8.0, 240.0)
+    } else {
+        font_size.max(8.0)
+    };
+    let templates = build_templates(&font, line_font_size);
+    let mut out = Vec::new();
+    for (s, e, gy0, gy1) in glyph_spans {
+        let (best_ch, best_score) = best_match(
+            &soft_d,
+            cw,
+            s,
+            e,
+            gy0,
+            gy1,
+            baseline,
+            line_font_size,
+            &templates,
+        );
+        let mut split: Option<(usize, char, char, usize, usize, usize, usize)> = None;
+        let width = e - s;
+        if width >= 12 && gy1 > gy0 + 7 {
+            let mut col_counts = vec![0usize; width];
+            for x in 0..width {
+                for y in gy0..gy1 {
+                    if ink_d[y * cw + s + x] {
+                        col_counts[x] += 1;
+                    }
+                }
+            }
+            let max_col = col_counts.iter().copied().max().unwrap_or(1);
+            let best_split_score = best_score + 0.08;
+            let mut best_split_sum = f32::MIN;
+            for m in 3..width - 3 {
+                if col_counts[m] > max_col / 2 + 1 {
+                    continue;
+                }
+                let split_x = s + m;
+                let Some((lgy0, lgy1)) = vertical_extent(&ink_d, cw, ch, s, split_x) else {
+                    continue;
+                };
+                let Some((rgy0, rgy1)) = vertical_extent(&ink_d, cw, ch, split_x, e) else {
+                    continue;
+                };
+                let (lc, ls) = best_match(
+                    &soft_d,
+                    cw,
+                    s,
+                    split_x,
+                    lgy0,
+                    lgy1,
+                    baseline,
+                    line_font_size,
+                    &templates,
+                );
+                let (rc, rs) = best_match(
+                    &soft_d,
+                    cw,
+                    split_x,
+                    e,
+                    rgy0,
+                    rgy1,
+                    baseline,
+                    line_font_size,
+                    &templates,
+                );
+                let min_score = ls.min(rs);
+                let sum_score = ls + rs;
+                if ls > 0.55 && rs > 0.55 && min_score > best_split_score && sum_score > best_split_sum {
+                    best_split_sum = sum_score;
+                    split = Some((split_x, lc, rc, lgy0, lgy1, rgy0, rgy1));
+                }
+            }
+        }
+        let mut push_box = |bx0: usize, bx1: usize, by0: usize, by1: usize, ch_out: char| {
+            let ch_out = if ch_out == 'I'
+                && has_internal_row_gap(&ink_d, cw, ch, bx0, bx1, by0, by1)
+            {
+                'i'
+            } else {
+                ch_out
+            };
+            let x_center = (bx0 + bx1) / 2;
+            let shift = (slope * (x_center as f32 - cw as f32 / 2.0)).round() as i32;
+            let oy0 = (by0 as i32 + shift).clamp(0, ch as i32 - 1) as u32;
+            let oy1 = (by1 as i32 + shift).clamp(1, ch as i32) as u32;
+            out.push(OcrBox {
+                x0: x0 + bx0 as u32,
+                y0: y0 + oy0,
+                x1: x0 + bx1 as u32,
+                y1: y0 + oy1,
+                text: ch_out.to_string(),
+                angle_deg: slope.atan().to_degrees(),
+                ink_rgb,
+            });
+        };
+        if let Some((split_x, lc, rc, lgy0, lgy1, rgy0, rgy1)) = split {
+            push_box(s, split_x, lgy0, lgy1, lc);
+            push_box(split_x, e, rgy0, rgy1, rc);
+        } else {
+            let ch_out = if best_score > 0.25 { best_ch } else { '?' };
+            push_box(s, e, gy0, gy1, ch_out);
+        }
+    }
+    Ok(out)
+}
+
+fn has_internal_row_gap(
+    ink: &[bool],
+    cw: usize,
+    _ch: usize,
+    s: usize,
+    e: usize,
+    gy0: usize,
+    gy1: usize,
+) -> bool {
+    let mut seen_ink = false;
+    let mut gap = false;
+    for y in gy0..gy1 {
+        let row_has = (s..e).any(|x| ink[y * cw + x]);
+        if row_has {
+            if gap {
+                return true;
+            }
+            seen_ink = true;
+        } else if seen_ink {
+            gap = true;
+        }
+    }
+    false
+}
+
+fn vertical_extent(
+    ink: &[bool],
+    cw: usize,
+    ch: usize,
+    s: usize,
+    e: usize,
+) -> Option<(usize, usize)> {
+    let mut gy0 = ch;
+    let mut gy1 = 0usize;
+    for y in 0..ch {
+        for x in s..e {
+            if ink[y * cw + x] {
+                gy0 = gy0.min(y);
+                gy1 = gy1.max(y + 1);
+            }
+        }
+    }
+    if gy1 > gy0 {
+        Some((gy0, gy1))
+    } else {
+        None
+    }
+}
+
+fn best_match(
+    soft: &[f32],
+    cw: usize,
+    s: usize,
+    e: usize,
+    gy0: usize,
+    gy1: usize,
+    baseline: f32,
+    line_font_size: f32,
+    templates: &[(char, Vec<f32>, f32, f32, f32)],
+) -> (char, f32) {
+    let bitmap = normalize_soft(soft, cw, s, gy0, e, gy1, 20, 28);
+    let aspect = (e - s) as f32 / (gy1 - gy0).max(1) as f32;
+    let above_ratio = (baseline - gy0 as f32).max(0.0) / line_font_size.max(1.0);
+    let below_ratio = (gy1 as f32 - baseline).max(0.0) / line_font_size.max(1.0);
+    let mut best_ch = '?';
+    let mut best_score = f32::MIN;
+    for (c, tmpl, tmpl_aspect, top_ratio, below_tmpl) in templates {
+        let corr = correlation(&bitmap, tmpl);
+        let aspect_penalty = 0.12 * ((aspect / tmpl_aspect).ln().abs()).min(1.5);
+        let vertical_penalty =
+            0.70 * ((above_ratio - top_ratio).abs() + (below_ratio - below_tmpl).abs());
+        let score = corr - aspect_penalty - vertical_penalty;
+        if score > best_score {
+            best_score = score;
+            best_ch = *c;
+        }
+    }
+    (best_ch, best_score)
+}
+
+fn otsu_threshold(gray: &[u8]) -> u8 {
+    let mut hist = [0u64; 256];
+    for &g in gray {
+        hist[g as usize] += 1;
+    }
+    let total = gray.len().max(1) as f64;
+    let mut sum_all = 0.0f64;
+    for (i, &h) in hist.iter().enumerate() {
+        sum_all += i as f64 * h as f64;
+    }
+    let mut sum_b = 0.0f64;
+    let mut w_b = 0.0f64;
+    let mut best_var = -1.0f64;
+    let mut best_t = 128u8;
+    for (t, &h) in hist.iter().enumerate() {
+        w_b += h as f64;
+        if w_b <= 0.0 {
+            continue;
+        }
+        let w_f = total - w_b;
+        if w_f <= 0.0 {
+            break;
+        }
+        sum_b += t as f64 * h as f64;
+        let m_b = sum_b / w_b;
+        let m_f = (sum_all - sum_b) / w_f;
+        let var = w_b * w_f * (m_b - m_f) * (m_b - m_f);
+        if var > best_var {
+            best_var = var;
+            best_t = t as u8;
+        }
+    }
+    best_t
+}
+
+fn estimate_slope(ink: &[bool], cw: usize, ch: usize) -> f32 {
+    let mut sx = 0.0f64;
+    let mut sy = 0.0f64;
+    let mut sxx = 0.0f64;
+    let mut sxy = 0.0f64;
+    let mut n = 0.0f64;
+    for x in 0..cw {
+        let mut sum_y = 0.0f64;
+        let mut count = 0.0f64;
+        for y in 0..ch {
+            if ink[y * cw + x] {
+                sum_y += y as f64;
+                count += 1.0;
+            }
+        }
+        if count > 0.0 {
+            let my = sum_y / count;
+            sx += x as f64;
+            sy += my;
+            sxx += (x as f64) * (x as f64);
+            sxy += (x as f64) * my;
+            n += 1.0;
+        }
+    }
+    if n < 8.0 {
+        return 0.0;
+    }
+    let denom = n * sxx - sx * sx;
+    if denom.abs() < 1e-6 {
+        return 0.0;
+    }
+    let slope = (n * sxy - sx * sy) / denom;
+    (slope as f32).clamp(-0.08, 0.08)
+}
+
+fn deskew(ink: &[bool], soft: &[f32], cw: usize, ch: usize, slope: f32) -> (Vec<bool>, Vec<f32>) {
+    if slope.abs() < 0.002 {
+        return (ink.to_vec(), soft.to_vec());
+    }
+    let mut ink_d = vec![false; cw * ch];
+    let mut soft_d = vec![0.0f32; cw * ch];
+    let center = cw as f32 / 2.0;
+    for x in 0..cw {
+        let shift = slope * (x as f32 - center);
+        let near = (shift).round() as i32;
+        for y in 0..ch {
+            let ny = y as i32 + near;
+            if ny >= 0 && ny < ch as i32 {
+                ink_d[y * cw + x] = ink[ny as usize * cw + x];
+            }
+            let sy = y as f32 + shift;
+            if sy >= 0.0 && sy < (ch - 1) as f32 {
+                let y0 = sy.floor() as usize;
+                let ty = sy - y0 as f32;
+                let src0 = y0 * cw + x;
+                let src1 = (y0 + 1) * cw + x;
+                soft_d[y * cw + x] = soft[src0] * (1.0 - ty) + soft[src1] * ty;
+            }
+        }
+    }
+    (ink_d, soft_d)
+}
+
+fn build_templates(font: &fontdue::Font, font_size: f32) -> Vec<(char, Vec<f32>, f32, f32, f32)> {
+    let mut out = Vec::new();
+    for scale in [1.0f32, 0.9, 1.1] {
+        let size = (font_size * scale).max(6.0);
+        for code in 33u8..=126 {
+            let ch = code as char;
+            let (metrics, bitmap) = font.rasterize(ch, size);
+            if metrics.width == 0 || metrics.height == 0 {
+                continue;
+            }
+            let w = metrics.width;
+            let h = metrics.height;
+            let mut soft = vec![0.0f32; w * h];
+            for (i, &b) in bitmap.iter().enumerate() {
+                soft[i] = b as f32 / 255.0;
+            }
+            let norm = normalize_soft(&soft, w, 0, 0, w, h, 20, 28);
+            let top = (metrics.ymin + metrics.height as i32) as f32;
+            let bottom = metrics.ymin as f32;
+            let top_ratio = top / size;
+            let below_ratio = (-bottom).max(0.0) / size;
+            out.push((ch, norm, w as f32 / h.max(1) as f32, top_ratio, below_ratio));
+        }
+    }
+    out
+}
+
+fn normalize_soft(
+    soft: &[f32],
+    stride: usize,
+    x0: usize,
+    y0: usize,
+    x1: usize,
+    y1: usize,
+    out_w: usize,
+    out_h: usize,
+) -> Vec<f32> {
+    let sw = (x1 - x0).max(1);
+    let sh = (y1 - y0).max(1);
+    let scale = (out_w as f32 / sw as f32).min(out_h as f32 / sh as f32);
+    let dw = (sw as f32 * scale).max(1.0);
+    let dh = (sh as f32 * scale).max(1.0);
+    let ox = (out_w as f32 - dw) * 0.5;
+    let oy = (out_h as f32 - dh) * 0.5;
+    let mut out = vec![0.0f32; out_w * out_h];
+    for py in 0..out_h {
+        for px in 0..out_w {
+            let fx = (px as f32 - ox) / scale;
+            let fy = (py as f32 - oy) / scale;
+            if fx < 0.0 || fy < 0.0 || fx >= sw as f32 || fy >= sh as f32 {
+                continue;
+            }
+            let sx = fx.floor() as usize;
+            let sy = fy.floor() as usize;
+            let tx = fx - sx as f32;
+            let ty = fy - sy as f32;
+            let sx1 = (sx + 1).min(sw - 1);
+            let sy1 = (sy + 1).min(sh - 1);
+            let p00 = soft[(y0 + sy) * stride + x0 + sx];
+            let p10 = soft[(y0 + sy) * stride + x0 + sx1];
+            let p01 = soft[(y0 + sy1) * stride + x0 + sx];
+            let p11 = soft[(y0 + sy1) * stride + x0 + sx1];
+            let top = p00 * (1.0 - tx) + p10 * tx;
+            let bot = p01 * (1.0 - tx) + p11 * tx;
+            out[py * out_w + px] = top * (1.0 - ty) + bot * ty;
+        }
+    }
+    out
+}
+
+fn correlation(a: &[f32], b: &[f32]) -> f32 {
+    let n = a.len().min(b.len());
+    let mut dot = 0.0;
+    let mut na = 0.0;
+    let mut nb = 0.0;
+    for i in 0..n {
+        dot += a[i] * b[i];
+        na += a[i] * a[i];
+        nb += b[i] * b[i];
+    }
+    if na <= 1e-6 || nb <= 1e-6 {
+        0.0
+    } else {
+        dot / (na.sqrt() * nb.sqrt())
+    }
+}
+
+/// Rasterize a text string with fontdue into an RGBA bitmap.
+pub fn rasterize_text(
+    text: &str,
+    font_bytes: &[u8],
+    font_size: f32,
+    color: [u8; 3],
+) -> Result<(Vec<u8>, u32, u32)> {
+    let font = fontdue::Font::from_bytes(font_bytes, fontdue::FontSettings::default())
+        .map_err(|e| PdfDecompError::Scanner(format!("raster font: {e}")))?;
+    let mut glyphs = Vec::new();
+    let mut width = 0.0f32;
+    let mut max_ascent = 0.0f32;
+    let mut max_descent = 0.0f32;
+    for ch in text.chars() {
+        let (m, bmp) = font.rasterize(ch, font_size);
+        max_ascent = max_ascent.max((m.ymin + m.height as i32) as f32);
+        max_descent = max_descent.max((-m.ymin) as f32);
+        width += m.advance_width;
+        glyphs.push((m, bmp));
+    }
+    let w = width.ceil().max(1.0) as u32 + 4;
+    let h = (max_ascent + max_descent).ceil().max(1.0) as u32 + 4;
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    let baseline = max_ascent + 2.0;
+    let mut pen_x = 2.0f32;
+    for (m, bmp) in glyphs {
+        let gx = pen_x + m.xmin as f32;
+        let gy = baseline - (m.ymin + m.height as i32) as f32;
+        for y in 0..m.height {
+            for x in 0..m.width {
+                let a = bmp[y * m.width + x];
+                if a == 0 {
+                    continue;
+                }
+                let px = gx.round() as i32 + x as i32;
+                let py = gy.round() as i32 + y as i32;
+                if px < 0 || py < 0 || px >= w as i32 || py >= h as i32 {
+                    continue;
+                }
+                let idx = ((py as u32 * w + px as u32) * 4) as usize;
+                rgba[idx] = color[0];
+                rgba[idx + 1] = color[1];
+                rgba[idx + 2] = color[2];
+                rgba[idx + 3] = a;
+            }
+        }
+        pen_x += m.advance_width;
+    }
+    Ok((rgba, w, h))
+}
+
+/// Alpha-blend an RGBA text bitmap onto an RGB image at `(x, y)`.
+pub fn blend_rgba(image: &mut RgbImage, rgba: &[u8], w: u32, h: u32, x: i32, y: i32) {
+    for gy in 0..h as i32 {
+        for gx in 0..w as i32 {
+            let px = x + gx;
+            let py = y + gy;
+            if px < 0 || py < 0 || px >= image.width() as i32 || py >= image.height() as i32 {
+                continue;
+            }
+            let idx = ((gy as u32 * w + gx as u32) * 4) as usize;
+            let a = rgba[idx + 3] as f32 / 255.0;
+            if a <= 0.0 {
+                continue;
+            }
+            let dst = image.get_pixel(px as u32, py as u32);
+            let r = (rgba[idx] as f32 * a + dst[0] as f32 * (1.0 - a)).round() as u8;
+            let g = (rgba[idx + 1] as f32 * a + dst[1] as f32 * (1.0 - a)).round() as u8;
+            let b = (rgba[idx + 2] as f32 * a + dst[2] as f32 * (1.0 - a)).round() as u8;
+            image.put_pixel(px as u32, py as u32, Rgb([r, g, b]));
+        }
+    }
+}

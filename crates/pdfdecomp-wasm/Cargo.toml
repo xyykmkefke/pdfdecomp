@@ -1,0 +1,16 @@
+[package]
+name = "pdfdecomp-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "wasm-bindgen bridge for pdfdecomp-core"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pdfdecomp-core = { path = "../pdfdecomp-core" }
+wasm-bindgen.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+image.workspace = true

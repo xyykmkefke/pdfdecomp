@@ -1,0 +1,203 @@
+[
+  {
+    "file": "paper_01.pdf",
+    "kind": "double_column_paper",
+    "pages": 1,
+    "language": "zh",
+    "rare_target": true
+  },
+  {
+    "file": "paper_02.pdf",
+    "kind": "double_column_paper",
+    "pages": 1,
+    "language": "zh",
+    "rare_target": false
+  },
+  {
+    "file": "paper_03.pdf",
+    "kind": "double_column_paper",
+    "pages": 1,
+    "language": "zh",
+    "rare_target": false
+  },
+  {
+    "file": "paper_04.pdf",
+    "kind": "double_column_paper",
+    "pages": 1,
+    "language": "zh",
+    "rare_target": false
+  },
+  {
+    "file": "paper_05.pdf",
+    "kind": "double_column_paper",
+    "pages": 1,
+    "language": "zh",
+    "rare_target": false
+  },
+  {
+    "file": "paper_06.pdf",
+    "kind": "double_column_paper",
+    "pages": 1,
+    "language": "en",
+    "rare_target": false
+  },
+  {
+    "file": "paper_07.pdf",
+    "kind": "double_column_paper",
+    "pages": 1,
+    "language": "en",
+    "rare_target": false
+  },
+  {
+    "file": "paper_08.pdf",
+    "kind": "double_column_paper",
+    "pages": 1,
+    "language": "en",
+    "rare_target": false
+  },
+  {
+    "file": "paper_09.pdf",
+    "kind": "double_column_paper",
+    "pages": 1,
+    "language": "en",
+    "rare_target": false
+  },
+  {
+    "file": "paper_10.pdf",
+    "kind": "double_column_paper",
+    "pages": 1,
+    "language": "en",
+    "rare_target": false
+  },
+  {
+    "file": "paper_50_pages.pdf",
+    "kind": "benchmark_50_pages",
+    "pages": 50,
+    "language": "en"
+  },
+  {
+    "file": "contract_01.pdf",
+    "kind": "nested_contract",
+    "pages": 1,
+    "language": "zh"
+  },
+  {
+    "file": "contract_02.pdf",
+    "kind": "nested_contract",
+    "pages": 2,
+    "language": "zh"
+  },
+  {
+    "file": "contract_03.pdf",
+    "kind": "nested_contract",
+    "pages": 1,
+    "language": "zh"
+  },
+  {
+    "file": "contract_04.pdf",
+    "kind": "nested_contract",
+    "pages": 2,
+    "language": "zh"
+  },
+  {
+    "file": "contract_05.pdf",
+    "kind": "nested_contract",
+    "pages": 1,
+    "language": "zh"
+  },
+  {
+    "file": "resume_01.pdf",
+    "kind": "transparent_resume",
+    "pages": 1,
+    "language": "zh"
+  },
+  {
+    "file": "resume_02.pdf",
+    "kind": "transparent_resume",
+    "pages": 1,
+    "language": "zh"
+  },
+  {
+    "file": "resume_03.pdf",
+    "kind": "transparent_resume",
+    "pages": 1,
+    "language": "zh"
+  },
+  {
+    "file": "resume_04.pdf",
+    "kind": "transparent_resume",
+    "pages": 1,
+    "language": "zh"
+  },
+  {
+    "file": "resume_05.pdf",
+    "kind": "transparent_resume",
+    "pages": 1,
+    "language": "zh"
+  },
+  {
+    "file": "scan_01.pdf",
+    "kind": "scanned_page",
+    "pages": 1,
+    "language": "en",
+    "skew": 0.0
+  },
+  {
+    "file": "scan_02.pdf",
+    "kind": "scanned_page",
+    "pages": 1,
+    "language": "en",
+    "skew": 0.0
+  },
+  {
+    "file": "scan_03.pdf",
+    "kind": "scanned_page",
+    "pages": 1,
+    "language": "en",
+    "skew": 0.0
+  },
+  {
+    "file": "scan_04.pdf",
+    "kind": "scanned_page",
+    "pages": 1,
+    "language": "en",
+    "skew": 1.2
+  },
+  {
+    "file": "scan_05.pdf",
+    "kind": "scanned_page",
+    "pages": 1,
+    "language": "en",
+    "skew": 1.2
+  },
+  {
+    "file": "mixed_01.pdf",
+    "kind": "mixed_edge",
+    "pages": 1,
+    "language": "zh/en"
+  },
+  {
+    "file": "mixed_02.pdf",
+    "kind": "mixed_edge",
+    "pages": 1,
+    "language": "zh/en"
+  },
+  {
+    "file": "mixed_03.pdf",
+    "kind": "mixed_edge",
+    "pages": 1,
+    "language": "zh/en"
+  },
+  {
+    "file": "mixed_04.pdf",
+    "kind": "mixed_edge",
+    "pages": 1,
+    "language": "zh/en"
+  },
+  {
+    "file": "mixed_05.pdf",
+    "kind": "mixed_edge",
+    "pages": 1,
+    "language": "zh/en"
+  }
+]
