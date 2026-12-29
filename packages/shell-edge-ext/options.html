@@ -22,6 +22,10 @@
       </label>
       <p>关闭后，PDF 链接将使用浏览器内置阅读器打开；仍可点击工具栏图标打开 PdfDecomp 查看器并选择本地 PDF。</p>
       <p>本地 <code>file://</code> PDF 请直接打开查看器后拖入或选择文件。</p>
+      <label style="margin-top:12px">
+        <span>可选 DocLayout-YOLO ONNX 模型 URL：</span>
+        <input id="layoutModel" type="text" placeholder="./models/doclayout_yolo_docstructbench_imgsz1024.onnx" style="flex:1;min-width:0;background:#0e1116;color:#e8edf5;border:1px solid rgba(255,255,255,.18);border-radius:6px;padding:5px 8px" />
+      </label>
       <button id="save">保存设置</button>
       <span id="status"></span>
     </div>

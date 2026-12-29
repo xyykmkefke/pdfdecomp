@@ -137,6 +137,46 @@ pub fn decode_doclayout_yolo(
     iou_threshold: f32,
 ) -> Vec<LayoutDetection> {
     let nc = DOCLAYOUT_CLASSES.len();
+    let end2end_rows = match shape {
+        [1, n, 6] => Some(*n),
+        [n, 6] => Some(*n),
+        _ => None,
+    };
+    if let Some(rows) = end2end_rows {
+        if output.len() < rows * 6 {
+            return Vec::new();
+        }
+        let mut dets: Vec<LayoutDetection> = Vec::new();
+        for i in 0..rows {
+            let row = &output[i * 6..i * 6 + 6];
+            let score = row[4];
+            if !score.is_finite() || score < conf_threshold {
+                continue;
+            }
+            let class_id = row[5].round() as isize;
+            if class_id < 0 || class_id as usize >= nc {
+                continue;
+            }
+            let bbox = map_box_to_page(row[0], row[1], row[2], row[3], transform, media_box);
+            if bbox.width() < 0.5 || bbox.height() < 0.5 {
+                continue;
+            }
+            let class_id = class_id as usize;
+            dets.push(LayoutDetection {
+                class_id,
+                class_name: DOCLAYOUT_CLASSES[class_id].to_string(),
+                confidence: score,
+                bbox,
+            });
+        }
+        dets.sort_by(|a, b| {
+            b.confidence
+                .partial_cmp(&a.confidence)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        return dets;
+    }
+
     let channels = 4 + nc;
     let (channels_first, anchors) = match shape {
         [1, a, b] if *a == channels => (true, *b),
@@ -365,6 +405,80 @@ mod tests {
         assert!((dets[0].bbox.y0 - 0.0).abs() < 1e-3);
         assert!((dets[0].bbox.x1 - 100.0).abs() < 1e-3);
         assert!((dets[0].bbox.y1 - 100.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn decode_supports_channels_last() {
+        let media = PdfRect::new(0.0, 0.0, 100.0, 100.0);
+        let t = letterbox_transform(100, 100, 100);
+        let nc = DOCLAYOUT_CLASSES.len();
+        let channels = 4 + nc;
+        let anchors = 2;
+        let mut out = vec![0.0f32; anchors * channels];
+        // anchor 0: figure box at (10,10)-(50,50)
+        out[0] = 30.0;
+        out[1] = 30.0;
+        out[2] = 40.0;
+        out[3] = 40.0;
+        out[4 + 3] = 0.8;
+        let dets = decode_doclayout_yolo(&out, &[1, anchors, channels], &t, &media, 0.5, 0.5);
+        assert_eq!(dets.len(), 1);
+        assert_eq!(dets[0].class_name, "figure");
+        assert!((dets[0].bbox.x0 - 10.0).abs() < 1e-3);
+        assert!((dets[0].bbox.y0 - 50.0).abs() < 1e-3);
+        assert!((dets[0].bbox.x1 - 50.0).abs() < 1e-3);
+        assert!((dets[0].bbox.y1 - 90.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn decode_rejects_bad_shape_and_empty_output() {
+        let media = PdfRect::new(0.0, 0.0, 100.0, 100.0);
+        let t = letterbox_transform(100, 100, 100);
+        assert!(decode_doclayout_yolo(&[], &[1, 15, 2], &t, &media, 0.5, 0.5).is_empty());
+        assert!(decode_doclayout_yolo(&[0.0; 6], &[1, 2, 3], &t, &media, 0.5, 0.5).is_empty());
+    }
+
+    #[test]
+    fn nms_is_per_class() {
+        let media = PdfRect::new(0.0, 0.0, 100.0, 100.0);
+        let t = letterbox_transform(100, 100, 100);
+        let nc = DOCLAYOUT_CLASSES.len();
+        let channels = 4 + nc;
+        let anchors = 2;
+        let mut out = vec![0.0f32; channels * anchors];
+        let set = |out: &mut Vec<f32>, anchor: usize, ch: usize, v: f32| {
+            out[ch * anchors + anchor] = v;
+        };
+        for anchor in 0..2 {
+            set(&mut out, anchor, 0, 50.0);
+            set(&mut out, anchor, 1, 50.0);
+            set(&mut out, anchor, 2, 80.0);
+            set(&mut out, anchor, 3, 80.0);
+        }
+        set(&mut out, 0, 4 + 5, 0.9); // table
+        set(&mut out, 1, 4 + 3, 0.8); // figure
+        let dets = decode_doclayout_yolo(&out, &[1, channels, anchors], &t, &media, 0.5, 0.5);
+        assert_eq!(dets.len(), 2);
+        assert!(dets.iter().any(|d| d.class_name == "table"));
+        assert!(dets.iter().any(|d| d.class_name == "figure"));
+    }
+
+    #[test]
+    fn decode_yolov10_end_to_end_output() {
+        let media = PdfRect::new(0.0, 0.0, 100.0, 100.0);
+        let t = letterbox_transform(100, 100, 100);
+        let rows = 3;
+        let mut out = vec![0.0f32; rows * 6];
+        // row 0: table box (10,10)-(90,90), score 0.9, class 5
+        out[0..6].copy_from_slice(&[10.0, 10.0, 90.0, 90.0, 0.9, 5.0]);
+        // row 1: low score
+        out[6..12].copy_from_slice(&[0.0, 0.0, 50.0, 50.0, 0.1, 1.0]);
+        // row 2: padded zero row
+        let dets = decode_doclayout_yolo(&out, &[1, rows, 6], &t, &media, 0.25, 0.45);
+        assert_eq!(dets.len(), 1);
+        assert_eq!(dets[0].class_name, "table");
+        assert!((dets[0].bbox.x0 - 10.0).abs() < 1e-3);
+        assert!((dets[0].bbox.y1 - 90.0).abs() < 1e-3);
     }
 
     #[test]

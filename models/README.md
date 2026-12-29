@@ -10,28 +10,43 @@ used unchanged.
 
 ## Using a model
 
-1. Export DocLayout-YOLO (DocSynth300K, 11 classes) to ONNX with input
-   `images: float32[1, 3, 1024, 1024]` and output `[1, 15, N]` or `[1, N, 15]`.
-2. Serve the model next to the viewer (or any CORS-enabled URL).
-3. Open the viewer with:
+1. Fetch the DocStructBench ONNX export (75,324,598 bytes, SHA-256
+   `fece9af02f618b603ff7921ccec6861d13e7e1f9830e091dfb7e8ad9311e5b21`):
+
+   ```bash
+   python scripts/fetch_doclayout_model.py
+   ```
+
+   The script tries the ModelScope mirror first and falls back to Hugging Face.
+   The model is ignored by git (`models/*.onnx`).
+
+2. The adapter accepts both YOLOv8/v10 raw output `[1, 15, N]` / `[1, N, 15]`
+   and YOLOv10 end-to-end output `[1, N, 6]` (`x0, y0, x1, y1, score, class_id`).
+   Input is `images: float32[1, 3, 1024, 1024]`.
+3. Serve the model next to the viewer (or any CORS-enabled URL). For the local
+   preview, copy it to `packages/web-viewport/dist/models/`.
+4. Open the viewer with:
 
    ```
-   http://127.0.0.1:4173/?src=sample.pdf&layoutModel=./models/doclayout-yolo.onnx
+   http://127.0.0.1:4173/?src=sample.pdf&layoutModel=./models/doclayout_yolo_docstructbench_imgsz1024.onnx
    ```
 
    Optional `ortUrl` overrides the `onnxruntime-web` script URL (defaults to
    the jsDelivr CDN). You can also set `window.__PDFDECOMP_LAYOUT_MODEL__`
    before the app starts.
 
-4. From the console or automation:
+5. From the console or automation:
 
    ```js
    await window.__pdfdecomp.detectLayout(0);
    window.__pdfdecomp.state().layoutDetections;
+   window.__pdfdecomp.toggleLayoutOverlay();
    ```
 
 The model weights are intentionally not committed to the repository. The
 fallback path is always available and is covered by the browser E2E test.
+When detections are found, the viewer draws colored boxes and refines the
+session's layout region kinds/reading order through `apply_layout_detections`.
 
 ## Class order
 

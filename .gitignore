@@ -28,3 +28,8 @@ shot-*.png
 .DS_Store
 Thumbs.db
 .workbuddy-ai/
+
+# Optional ONNX model weights
+models/*.onnx
+models/*.part
+models/*.sha256

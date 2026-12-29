@@ -1,7 +1,9 @@
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
+use pdfdecomp_core::layout_onnx::{decode_doclayout_yolo, letterbox_transform};
 use pdfdecomp_core::patcher::PatchOptions;
+use pdfdecomp_core::ir::PdfRect;
 use pdfdecomp_core::pipeline::DocumentSession;
 use serde_json::{json, Value};
 
@@ -105,6 +107,41 @@ fn tool_definitions() -> Vec<Value> {
                 "required": ["path"]
             }
         }),
+        json!({
+            "name": "render_page",
+            "description": "Rasterize a PDF page with hayro and return PNG bytes (or write to output_path).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Path to the PDF file." },
+                    "page": { "type": "integer", "default": 0, "description": "Zero-based page index." },
+                    "scale": { "type": "number", "default": 1.5, "description": "Rasterization scale." },
+                    "output_path": { "type": "string", "description": "Optional PNG output path; when omitted, returns base64." }
+                },
+                "required": ["path"]
+            }
+        }),
+        json!({
+            "name": "decode_layout_output",
+            "description": "Decode a DocLayout-YOLO ONNX output tensor into page-space layout detections.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "output": { "type": "array", "items": { "type": "number" }, "description": "Flattened float output tensor." },
+                    "shape": { "type": "array", "items": { "type": "integer" }, "description": "Tensor shape, e.g. [1, 300, 6] or [1, 15, N]." },
+                    "page_x0": { "type": "number", "default": 0 },
+                    "page_y0": { "type": "number", "default": 0 },
+                    "page_x1": { "type": "number" },
+                    "page_y1": { "type": "number" },
+                    "image_width": { "type": "integer", "default": 1024 },
+                    "image_height": { "type": "integer", "default": 1024 },
+                    "target": { "type": "integer", "default": 1024 },
+                    "conf_threshold": { "type": "number", "default": 0.25 },
+                    "iou_threshold": { "type": "number", "default": 0.45 }
+                },
+                "required": ["output", "shape", "page_x1", "page_y1"]
+            }
+        }),
     ]
 }
 
@@ -119,6 +156,8 @@ fn call_tool(params: Option<&Value>) -> Value {
         "inspect_document_structure" => inspect_document_structure(&args),
         "fluid_replace_text" => fluid_replace_text(&args),
         "extract_semantic_links" => extract_semantic_links(&args),
+        "render_page" => render_page(&args),
+        "decode_layout_output" => decode_layout_output(&args),
         other => Err(format!("unknown tool: {other}")),
     };
     match result {
@@ -128,6 +167,56 @@ fn call_tool(params: Option<&Value>) -> Value {
         }),
         Err(message) => tool_error(&message),
     }
+}
+
+fn render_page(args: &Value) -> Result<Value, String> {
+    let path = require_path(args)?;
+    let page = args.get("page").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+    let scale = args.get("scale").and_then(|v| v.as_f64()).unwrap_or(1.5) as f32;
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    let png = pdfdecomp_core::render::render_page_png(&bytes, page, scale).map_err(|e| e.to_string())?;
+    if let Some(out) = args.get("output_path").and_then(|v| v.as_str()) {
+        std::fs::write(out, &png).map_err(|e| e.to_string())?;
+        Ok(json!({ "output": out, "bytes": png.len(), "page": page, "scale": scale }))
+    } else {
+        use base64::Engine;
+        Ok(json!({
+            "bytes": png.len(),
+            "page": page,
+            "scale": scale,
+            "png_base64": base64::engine::general_purpose::STANDARD.encode(&png),
+        }))
+    }
+}
+
+fn decode_layout_output(args: &Value) -> Result<Value, String> {
+    let output: Vec<f32> = args
+        .get("output")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| "missing required argument: output".to_string())?
+        .iter()
+        .filter_map(|v| v.as_f64().map(|f| f as f32))
+        .collect();
+    let shape: Vec<usize> = args
+        .get("shape")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| "missing required argument: shape".to_string())?
+        .iter()
+        .filter_map(|v| v.as_u64().map(|n| n as usize))
+        .collect();
+    let page_x0 = args.get("page_x0").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+    let page_y0 = args.get("page_y0").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32;
+    let page_x1 = args.get("page_x1").and_then(|v| v.as_f64()).ok_or_else(|| "missing page_x1".to_string())? as f32;
+    let page_y1 = args.get("page_y1").and_then(|v| v.as_f64()).ok_or_else(|| "missing page_y1".to_string())? as f32;
+    let image_width = args.get("image_width").and_then(|v| v.as_u64()).unwrap_or(1024) as u32;
+    let image_height = args.get("image_height").and_then(|v| v.as_u64()).unwrap_or(1024) as u32;
+    let target = args.get("target").and_then(|v| v.as_u64()).unwrap_or(1024) as u32;
+    let conf = args.get("conf_threshold").and_then(|v| v.as_f64()).unwrap_or(0.25) as f32;
+    let iou = args.get("iou_threshold").and_then(|v| v.as_f64()).unwrap_or(0.45) as f32;
+    let transform = letterbox_transform(image_width, image_height, target);
+    let media = PdfRect::new(page_x0, page_y0, page_x1, page_y1);
+    let detections = decode_doclayout_yolo(&output, &shape, &transform, &media, conf, iou);
+    Ok(json!({ "count": detections.len(), "detections": detections }))
 }
 
 fn tool_error(message: &str) -> Value {

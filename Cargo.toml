@@ -36,6 +36,7 @@ bytemuck = { version = "1", features = ["derive"] }
 clap = { version = "4", features = ["derive"] }
 criterion = "0.5"
 tempfile = "3"
+base64 = "0.22"
 wgpu = "22.1"
 pollster = "0.4"
 

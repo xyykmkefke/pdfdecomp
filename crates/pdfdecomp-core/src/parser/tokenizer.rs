@@ -196,11 +196,12 @@ pub fn tokenize_content(data: &[u8]) -> Result<Vec<Operation>> {
 struct Lexer<'a> {
     data: &'a [u8],
     pos: usize,
+    depth: usize,
 }
 
 impl<'a> Lexer<'a> {
     fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0 }
+        Self { data, pos: 0, depth: 0 }
     }
 
     fn peek(&self, offset: usize) -> Option<u8> {
@@ -345,6 +346,16 @@ impl<'a> Lexer<'a> {
     }
 
     fn read_array(&mut self) -> Result<Vec<Operand>> {
+        if self.depth >= 256 {
+            return Err(PdfDecompError::Content("array/dictionary nesting too deep".into()));
+        }
+        self.depth += 1;
+        let result = self.read_array_inner();
+        self.depth -= 1;
+        result
+    }
+
+    fn read_array_inner(&mut self) -> Result<Vec<Operand>> {
         self.pos += 1; // '['
         let mut items = Vec::new();
         loop {
@@ -368,6 +379,12 @@ impl<'a> Lexer<'a> {
                 Some(b'+' | b'-' | b'.' | b'0'..=b'9') => items.push(self.read_number()?),
                 Some(_) => {
                     let word = self.read_regular_token();
+                    if word.is_empty() {
+                        return Err(PdfDecompError::Content(format!(
+                            "unexpected delimiter '{}' in array at byte {}",
+                            self.data[self.pos] as char, self.pos
+                        )));
+                    }
                     match word.as_str() {
                         "true" => items.push(Operand::Bool(true)),
                         "false" => items.push(Operand::Bool(false)),
@@ -383,6 +400,16 @@ impl<'a> Lexer<'a> {
     }
 
     fn read_dict(&mut self) -> Result<Vec<(String, Operand)>> {
+        if self.depth >= 256 {
+            return Err(PdfDecompError::Content("array/dictionary nesting too deep".into()));
+        }
+        self.depth += 1;
+        let result = self.read_dict_inner();
+        self.depth -= 1;
+        result
+    }
+
+    fn read_dict_inner(&mut self) -> Result<Vec<(String, Operand)>> {
         self.pos += 2; // '<<'
         let mut pairs = Vec::new();
         loop {
@@ -422,8 +449,12 @@ impl<'a> Lexer<'a> {
                     pairs.push((key, value));
                 }
                 Some(_) => {
-                    // Skip stray token.
+                    // Skip stray token; always make progress on delimiters.
+                    let start = self.pos;
                     let _ = self.read_regular_token();
+                    if self.pos == start {
+                        self.pos += 1;
+                    }
                 }
             }
         }
@@ -557,6 +588,22 @@ mod tests {
         let ops = tokenize_content(data).unwrap();
         assert_eq!(ops[1].operands[0].as_bytes().unwrap(), b"a(b)c\n");
         assert_eq!(ops[2].operands[0].as_bytes().unwrap(), b"Hello");
+    }
+
+    #[test]
+    fn random_bytes_do_not_panic() {
+        let mut state = 0x1234_5678u32;
+        for _ in 0..200 {
+            let mut data = Vec::with_capacity(64);
+            for _ in 0..64 {
+                state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                data.push((state >> 24) as u8);
+            }
+            let _ = tokenize_content(&data);
+        }
+        let _ = tokenize_content(b"BT (unterminated");
+        let _ = tokenize_content(b"<zz> Tj");
+        let _ = tokenize_content(b"[[[ (nested) ]]] TJ");
     }
 
     #[test]

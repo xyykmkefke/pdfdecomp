@@ -597,7 +597,7 @@ export class SpatialRenderer {
         const dy = ev.clientY - this.lastPointer.y;
         this.dragMoved += Math.abs(dx) + Math.abs(dy);
         if (this.portalDragLink) {
-          if (this.dragMoved > 6) {
+          if (this.dragMoved >= 5) {
             this.portalDragActive = true;
             this.openPortalAt(this.portalDragLink, sx, sy);
           }

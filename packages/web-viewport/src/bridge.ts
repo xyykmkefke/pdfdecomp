@@ -14,6 +14,7 @@ export interface BridgeHandlers {
   replace: (blockId: number, text: string, allowOverflowShift: boolean) => Promise<unknown>;
   onLineageFile?: (info: LineageFileInfo) => void;
   onLineageSaved?: (result: LineagePatchResult) => void;
+  onLineageFileChanged?: (paths: string[]) => void;
 }
 
 export interface LineageFileInfo {
@@ -254,6 +255,10 @@ export class LineageFsBridge {
     }
     if (type === 'patch_applied') {
       this.handlers.onLineageSaved?.(msg as unknown as LineagePatchResult);
+    }
+    if (type === 'file_changed') {
+      const paths = Array.isArray(msg.paths) ? msg.paths.map(String) : [];
+      this.handlers.onLineageFileChanged?.(paths);
     }
   }
 

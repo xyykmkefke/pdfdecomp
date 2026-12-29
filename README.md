@@ -149,39 +149,43 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - `inspect_document_structure`：返回 summary、可编辑块与语义链接
 - `fluid_replace_text`：替换文本块并写出增量更新 PDF
 - `extract_semantic_links`：提取语义链接
+- `render_page`：用 hayro 将指定页渲染为 PNG（返回 base64）
+- `decode_layout_output`：解码 DocLayout-YOLO ONNX 输出张量（支持 YOLOv10 端到端 `[1,300,6]` 与 `[1,15,N]`/`[1,N,15]`）
 
 ## 验证结果
 
 一键验证：`bash scripts/verify.sh`
 
-- `cargo test -p pdfdecomp-core --release --lib`：19 passed（含 ONNX 预处理/解码/NMS/回退 5 项）
+- `cargo test -p pdfdecomp-core --release --lib`：26 passed（含 ONNX 预处理/解码/NMS/回退 9 项、tokenizer 随机字节 fuzz、渲染/管线错误路径）
 - `cargo test -p pdfdecomp-gpu --release`：7 passed（含真实 wgpu headless 合成器测试）
 - `python scripts/regression.py`：31/31 passed（30 份要求样本 + 50 页基准）
   - 每份文本样本：解析 → 同长度替换 → `qpdf --check` → PyMuPDF 打开/文本提取 → 目标块外像素差为 0
   - 每份扫描样本：OCR 识别 → 行级修补重排 → 修补框外像素差为 0 → 增量替换图像 XObject 并通过 `qpdf --check`
-  - 性能门禁：50 页解析平均 215.2ms（<250ms），编辑平均 11.7ms（<15ms）
+  - 性能门禁（空闲复测）：50 页解析平均 204.5ms（<250ms），编辑平均 11.0ms（<15ms）；paper_01 解析 35.9ms、编辑 11.4ms
 - `python scripts/real_pdf_regression.py`：10/10 passed（6 篇 arXiv 论文 + IRS 1040/W-4/W-9/Pub 15）
   - 覆盖 2–100 页、双栏/表单/大文件；替换后 `qpdf --check`、PyMuPDF 打开/文本提取、目标块外像素稳定
 - 浏览器 E2E（`node scripts/e2e-browser.mjs`，Edge CDP）：11/11 passed
   - 打开、双击编辑、实时重排预览、`Ctrl+Enter` 提交、Portal 抽拉/关闭、保存 PDF
   - WebGPU 后端在启用 `--enable-unsafe-webgpu` 的 Edge 中验证通过；无 GPU 时自动回退 Canvas2D
   - 页面纹理使用 hayro WASM 光栅化；Portal 按住拖拽抽拉通过 CDP 验证
-  - 扫描页 OCR 行框与行级修补在浏览器中验证通过；优化后 WASM（16.20 MB）在浏览器中验证通过；渲染数据通过 `prepare_render_buffer` 零拷贝线性内存视图读取
+  - 扫描页 OCR 行框与行级修补在浏览器中验证通过；优化后 WASM（16.21 MB，16,209,021 B）在浏览器中验证通过；渲染数据通过 `prepare_render_buffer` 零拷贝线性内存视图读取
 - 本地桥接：`scripts/bridge_server.py` 的 open/inspect/replace/save 全通过；真实 LineageFS 桥打开 `lineagefs://file/...`、编辑并 `apply_patch` 写出 `report_final_v3.pdf`，`qpdf --check` 通过；`pdfdecomp://open?...` URI 打开验证通过
-- ONNX 回退：浏览器 `detectLayout(0)` 在无模型时返回空检测并记录回退原因；WASM `doclayout_decode` 合成张量解码出 table 框（10,10,90,90）
+- ONNX 真实推理：`scripts/fetch_doclayout_model.py` 下载 DocLayout-YOLO 权重（75,324,598 B，SHA-256 `fece9af0…5b21`，不入 git）；浏览器加载后 `detectLayout(0)` 返回 23 个检测框，`layoutStatus.used=true`，`#layout-overlay` 绘制检测框（alpha 像素 16,625），`apply_layout_detections` 应用区域；无模型/运行时/空检测时回退启发式版面
 - Edge 扩展：加载后访问 `.pdf` 成功重定向到 `viewer.html?src=…` 并渲染文档；选项页可关闭/开启重定向并同步 DNR 规则
 - 单文件 HTML：`file://` 离线打开并渲染成功；「导出状态」生成 `pdfdecomp-state/v1` JSON
 - MCP：`initialize` / `tools/list` / `inspect_document_structure` / `fluid_replace_text` / `extract_semantic_links` 验证通过，输出通过 `qpdf --check`
-- 发布产物：NSIS 安装包 7.9 MB（上一版壳，UI 已同步待重建）、单文件 HTML 20.74 MiB、优化后 WASM 16.20 MB（原 12.17 MB，hayro 增加约 4.0 MB）
+- 发布产物：NSIS 安装包 11.21 MiB（11,752,119 B，含最新 UI/WASM，SHA-256 `f405c84d…fb67`）、单文件 HTML 20.75 MiB（21,761,890 B，SHA-256 `26fb792c…f9d9`）、优化后 WASM 16.21 MB（16,209,021 B，gzip 约 8.58 MB）；`scripts/release_smoke.py` 16/16 通过
 
 ## 已知限制
 
 - 回退字体为紧凑子集（ASCII/拉丁/标点 + 常用 3500 汉字 + 样本与生僻字），超出覆盖范围的字符会返回字体错误。
-- hayro 光栅化对样本 paper_01 的公式中一个字形显示为缺字框；页面纹理失败时自动回退 Canvas2D。
-- DocLayout-YOLO 模型权重未随仓库分发；未配置 `layoutModel` 时使用启发式版面，配置后需可访问 `onnxruntime-web`（默认 jsDelivr CDN，可用 `ortUrl` 覆盖）。
-- NSIS 安装包为加入 hayro/桥接/ONNX 之前的壳构建；`packages/shell-desktop/ui` 已同步新前端，重建安装包即可包含新功能。
-- 扫描页 OCR 为轻量 ASCII 模板匹配（Otsu 阈值、逐行字号估计、双线性去斜、粘连字形拆分、i/I 点隙判别）；无倾斜样本可完整识别正文，1.2° 倾斜样本仍有少量 b/h、i/I、0/U 混淆；扫描页修补结果会以增量更新替换图像 XObject 并随 `Ctrl+S` 保存。
+- hayro 光栅化对样本 paper_01 的公式中一个字形显示为缺字框；根因是 fixture 字体子集缺少 μ 字形（glyph 0x0000），不是 hayro 缺陷；页面纹理失败时自动回退 Canvas2D。非嵌入标准字体与 CJK 已通过自定义回退字体解析器渲染。
+- DocLayout-YOLO 模型权重未随仓库分发（`models/*.onnx` 已忽略）；未配置 `layoutModel` 时使用启发式版面，配置后需可访问 `onnxruntime-web`（默认 jsDelivr CDN，可用 `ortUrl` 覆盖）。桌面安装包不内置 75 MB 权重，避免安装包膨胀。
+- NSIS 安装包已用最新 `packages/shell-desktop/ui` 重建（11.21 MiB）；仍未在干净 Windows 虚拟机做安装/卸载/WebView2 缺失场景测试。
+- 扫描页 OCR 为轻量 ASCII 模板匹配（Otsu 阈值、逐行字号估计、双线性去斜、投影斜率细化、粘连字形拆分、i/I 点隙判别）；无倾斜样本可完整识别正文，1.2° 倾斜样本仍有少量 b/h 混淆（scan_04/05 框数 345/344）；扫描页修补结果会以增量更新替换图像 XObject 并随 `Ctrl+S` 保存。
 - 溢出吸收：Tier 1 间距下限为原间距 65%；Tier 2 字号/行距按 98%/96%/94%/92% 逐级缩放；Tier 3 在编辑器显示琥珀色虚线预警与「向下顺延并提交」按钮。
 - 长文本编辑触发 Cassowary 兄弟段落顺移时，仅移动同区域文本块；跨区域（如表格）重叠由硬裁剪边界保护，空间不足时返回错误。
 - Tauri 壳已完成 `cargo check`、release 构建与 NSIS 安装包构建；预编译二进制位于 `packages/shell-desktop/dist/pdfdecomp-desktop.exe`，安装包位于 `packages/shell-desktop/dist/PdfDecomp_0.1.0_x64-setup.exe` 与 `release/`。
-- 仓库已初始化 git 并配置 GitHub Actions CI；未推送远程、未创建 PR。
+- 仓库已初始化 git 并配置 GitHub Actions CI（含 `workflow_dispatch`、桥接/多编辑/真实 PDF 可选任务）；未推送远程、未创建 PR。
+- 其他脚本：`scripts/test_bridge.py`（6/6）、`scripts/test_lineagefs_bridge.py`（只读 auth/resolve/read 796 B）、`scripts/test_multi_edit.py`（5 轮 qpdf 通过）、`scripts/render_compare.py`（hayro vs PyMuPDF MAE 1.46–3.28）、`scripts/release_smoke.py`（16/16）。
+- 第三方许可证见 `THIRD_PARTY_NOTICES.md`。

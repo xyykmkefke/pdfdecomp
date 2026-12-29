@@ -8,6 +8,7 @@ import {
 } from './bridge';
 import { FluidEditor } from './editor';
 import { detectLayoutWithOnnx, type LayoutDetection } from './layout-onnx';
+import { pdfRectToDisplay } from './page-canvas';
 import { fontStackForPdfFont, localFontsSupported, requestLocalFonts } from './local-fonts';
 import { SpatialRenderer, type OcrBox } from './renderer';
 import type {
@@ -51,6 +52,7 @@ interface WindowWithFileSystem extends Window {
 }
 
 const canvas = document.getElementById('canvas') as HTMLCanvasElement;
+const layoutOverlay = document.getElementById('layout-overlay') as HTMLCanvasElement;
 const statusEl = document.getElementById('status') as HTMLDivElement;
 const hintEl = document.getElementById('hint') as HTMLDivElement;
 const toastEl = document.getElementById('toast') as HTMLDivElement;
@@ -62,6 +64,7 @@ const btnSaveAs = document.getElementById('btn-save-as') as HTMLButtonElement;
 const btnFit = document.getElementById('btn-fit') as HTMLButtonElement;
 const btnFitAll = document.getElementById('btn-fit-all') as HTMLButtonElement;
 const btnOcr = document.getElementById('btn-ocr') as HTMLButtonElement;
+const btnLayout = document.getElementById('btn-layout') as HTMLButtonElement;
 const btnState = document.getElementById('btn-state') as HTMLButtonElement;
 const btnReset = document.getElementById('btn-reset') as HTMLButtonElement;
 
@@ -83,6 +86,7 @@ let ocrState: { pageIndex: number; png: Uint8Array; bitmap: ImageBitmap } | null
 let localFontsReady = false;
 let layoutDetections: Record<number, LayoutDetection[]> = {};
 let layoutStatus: { used: boolean; reason?: string } | null = null;
+let layoutOverlayVisible = false;
 
 function bytesToBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -161,6 +165,10 @@ function updateStatus(): void {
     parts.push(`${summary.page_count} 页`, `${summary.editable_block_count} 可编辑块`, `${summary.semantic_link_count} 语义链接`);
     if (summary.patch_count > 0) parts.push(`${summary.patch_count} 处补丁`);
   }
+  if (layoutStatus?.used) {
+    const count = Object.values(layoutDetections).reduce((n, list) => n + list.length, 0);
+    parts.push(`ONNX ${count} 区域`);
+  }
   if (fps > 0) parts.push(`${fps} fps`);
   setStatus(parts.join(' · '));
 }
@@ -219,7 +227,9 @@ async function openPdfBytes(bytes: Uint8Array, name: string, handle: FileSystemF
     const ms = Math.round(performance.now() - t0);
     hintEl.classList.add('hidden');
     toast(`已打开 ${fileName} · ${summary?.page_count ?? 0} 页 · ${ms}ms`);
-    const layoutModelParam = new URLSearchParams(window.location.search).get('layoutModel');
+    const layoutModelParam =
+      new URLSearchParams(window.location.search).get('layoutModel') ||
+      (window as unknown as { __PDFDECOMP_LAYOUT_MODEL__?: string }).__PDFDECOMP_LAYOUT_MODEL__;
     if (layoutModelParam) void runOnnxLayout(0);
     if (localFontsSupported() && !localFontsReady) {
       localFontsReady = true;
@@ -234,6 +244,76 @@ async function openPdfBytes(bytes: Uint8Array, name: string, handle: FileSystemF
   }
 }
 
+const LAYOUT_COLORS: Record<string, string> = {
+  title: '#f6c177',
+  'plain text': '#6ea8fe',
+  figure: '#7dd3fc',
+  table: '#f472b6',
+  isolate_formula: '#a78bfa',
+  formula: '#a78bfa',
+  abandon: '#94a3b8',
+};
+
+function drawLayoutOverlay(): void {
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (layoutOverlay.width !== Math.round(w * dpr) || layoutOverlay.height !== Math.round(h * dpr)) {
+    layoutOverlay.width = Math.round(w * dpr);
+    layoutOverlay.height = Math.round(h * dpr);
+  }
+  const ctx = layoutOverlay.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  if (!layoutOverlayVisible) return;
+  const cam = renderer.getCamera();
+  for (const [pageIndexText, detections] of Object.entries(layoutDetections)) {
+    const pageIndex = Number(pageIndexText);
+    const page = pages[pageIndex];
+    const placement = renderer.getPlacement(pageIndex);
+    if (!page || !placement || detections.length === 0) continue;
+    for (const det of detections) {
+      const r = pdfRectToDisplay(page, det.bbox);
+      const x0 = (placement.x + r.x0) * cam.zoom + cam.panX;
+      const y0 = (placement.y + r.y0) * cam.zoom + cam.panY;
+      const x1 = (placement.x + r.x1) * cam.zoom + cam.panX;
+      const y1 = (placement.y + r.y1) * cam.zoom + cam.panY;
+      const color = LAYOUT_COLORS[det.class_name] || '#f6c177';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      const label = `${det.class_name} ${(det.confidence * 100).toFixed(0)}%`;
+      ctx.font = '11px "Noto Sans SC", "Microsoft YaHei", sans-serif';
+      const tw = ctx.measureText(label).width + 8;
+      ctx.fillStyle = 'rgba(14, 17, 22, 0.82)';
+      ctx.fillRect(x0, Math.max(0, y0 - 16), tw, 16);
+      ctx.fillStyle = color;
+      ctx.fillText(label, x0 + 4, Math.max(11, y0 - 4));
+    }
+  }
+}
+
+function layoutOverlayLoop(): void {
+  drawLayoutOverlay();
+  requestAnimationFrame(layoutOverlayLoop);
+}
+
+async function toggleLayoutOverlay(): Promise<void> {
+  if (!layoutOverlayVisible) {
+    const pageIndex = currentPageIndex();
+    if (!layoutDetections[pageIndex] || layoutDetections[pageIndex].length === 0) {
+      await runOnnxLayout(pageIndex);
+    }
+    if (!layoutDetections[pageIndex] || layoutDetections[pageIndex].length === 0) {
+      toast(layoutStatus?.reason || '未检测到版面区域（未配置 layoutModel 时使用启发式版面）', 4000);
+      return;
+    }
+  }
+  layoutOverlayVisible = !layoutOverlayVisible;
+  btnLayout.classList.toggle('active', layoutOverlayVisible);
+}
+
 async function runOnnxLayout(pageIndex = 0): Promise<LayoutDetection[]> {
   const page = pages[pageIndex];
   if (!page) return [];
@@ -241,6 +321,14 @@ async function runOnnxLayout(pageIndex = 0): Promise<LayoutDetection[]> {
   layoutDetections[pageIndex] = result.detections;
   layoutStatus = { used: result.used, reason: result.reason };
   if (result.used) {
+    try {
+      wasm.apply_layout_detections(pageIndex, JSON.stringify(result.detections));
+      refreshFromWasm(false);
+    } catch (err) {
+      console.warn('apply ONNX layout detections failed', err);
+    }
+    layoutOverlayVisible = true;
+    btnLayout.classList.add('active');
     toast(`DocLayout-YOLO：第 ${pageIndex + 1} 页识别到 ${result.detections.length} 个版面区域`);
   } else if (result.reason) {
     console.info(`DocLayout-YOLO fallback: ${result.reason}`);
@@ -485,6 +573,26 @@ async function handleOcrBoxClick(pageIndex: number, box: OcrBox): Promise<void> 
   }
 }
 
+async function saveLineage(mode: 'new_version' | 'in_place' = 'new_version'): Promise<boolean> {
+  if (!lineageBridge || !lineageInfo) {
+    toast('当前文档未连接 LineageFS');
+    return false;
+  }
+  const bytes = wasm.get_source_bytes();
+  if (!bytes || bytes.length === 0) {
+    toast('没有可保存的内容');
+    return false;
+  }
+  try {
+    const result = await lineageBridge.applyPatch(bytes, { saveMode: mode });
+    toast(`已写入 LineageFS · ${result.new_path.split(/[\/]/).pop()} · ${result.bytes} B`);
+    return true;
+  } catch (err) {
+    toast(`LineageFS 保存失败：${err instanceof Error ? err.message : String(err)}`, 5000);
+    return false;
+  }
+}
+
 async function openPdfDecompUri(uriString: string): Promise<boolean> {
   const parsed = parsePdfDecompUri(uriString);
   if (!parsed) return false;
@@ -593,20 +701,31 @@ async function bootstrap(): Promise<void> {
   });
 
   await initWasm();
+  requestAnimationFrame(layoutOverlayLoop);
   setStatus(`PdfDecomp ${wasm.core_version()} · 就绪`);
   (window as unknown as { __pdfdecomp?: unknown }).__pdfdecomp = {
     renderer,
     editor,
-    state: () => ({ summary, pages, blocks, links, lastPatch, layoutDetections, layoutStatus, lineageInfo }),
+    state: () => ({ summary, pages, blocks, links, lastPatch, layoutDetections, layoutStatus, layoutOverlayVisible, lineageInfo }),
     uri: (blockId?: number | null) => (summary ? documentUri(summary.doc_id, blockId) : null),
     lineageUri: () => lineageInfo?.uri ?? null,
     openUri: (uri: string) => openPdfDecompUri(uri),
     openPdfBytes,
     savePdf,
+    saveLineage,
     detectLayout: runOnnxLayout,
+    toggleLayoutOverlay,
     wasm,
   };
 
+  const chromeApi = (window as unknown as { chrome?: { storage?: { sync?: { get: (defaults: Record<string, string>, cb: (items: Record<string, string>) => void) => void } } } }).chrome;
+  if (chromeApi?.storage?.sync) {
+    chromeApi.storage.sync.get({ layoutModel: '' }, (items) => {
+      if (items.layoutModel && !new URLSearchParams(window.location.search).get('layoutModel')) {
+        (window as unknown as { __PDFDECOMP_LAYOUT_MODEL__?: string }).__PDFDECOMP_LAYOUT_MODEL__ = items.layoutModel;
+      }
+    });
+  }
   const bridgeParams = new URLSearchParams(window.location.search);
   if (window.location.protocol === 'pdfdecomp:') {
     void openPdfDecompUri(window.location.href);
@@ -688,6 +807,7 @@ async function bootstrap(): Promise<void> {
     renderer.fitAll();
     updatePageInfo();
   });
+  btnLayout.addEventListener('click', () => void toggleLayoutOverlay());
   btnOcr.addEventListener('click', () => {
     const scanned = pages.find((p) => p.is_scanned_image);
     const target = scanned ? scanned.page_index : currentPageIndex();

@@ -1,9 +1,10 @@
 use std::cell::RefCell;
 
 use pdfdecomp_core::font::FALLBACK_SANS_BYTES;
-use pdfdecomp_core::layout_onnx::{decode_doclayout_yolo, letterbox_transform, preprocess_rgba_to_nchw};
+use pdfdecomp_core::layout_onnx::{apply_detections_to_regions, decode_doclayout_yolo, letterbox_transform, preprocess_rgba_to_nchw, LayoutDetection};
 use pdfdecomp_core::patcher::{preview_reflow as core_preview_reflow, PatchOptions};
 use pdfdecomp_core::pipeline::DocumentSession;
+use pdfdecomp_core::render::PageRenderer;
 use pdfdecomp_core::scanner::{edit_scanned_region, recognize_page_ascii};
 use serde_json::json;
 use wasm_bindgen::prelude::*;
@@ -13,6 +14,7 @@ struct WasmState {
     session: Option<DocumentSession>,
     last_output: Vec<u8>,
     render_buffer: Vec<u8>,
+    renderer: Option<(u64, PageRenderer)>,
 }
 
 thread_local! {
@@ -49,6 +51,7 @@ pub fn open_document(bytes: &[u8]) -> Result<String, JsValue> {
         state.session = Some(session);
         state.last_output.clear();
         state.render_buffer.clear();
+        state.renderer = None;
     });
     Ok(summary)
 }
@@ -78,10 +81,41 @@ pub fn get_render_data() -> Result<String, JsValue> {
     with_session(|s| serde_json::to_string(&s.render_data()).map_err(js_err))
 }
 
+fn hash_bytes(bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
 #[wasm_bindgen]
 pub fn render_page_png(page_index: u32, scale: f32) -> Result<Vec<u8>, JsValue> {
-    with_session(|s| {
-        pdfdecomp_core::render::render_page_png(&s.ir.source_bytes, page_index as usize, scale)
+    STATE.with(|cell| {
+        let mut state = cell.borrow_mut();
+        let (key, fresh) = {
+            let session = state
+                .session
+                .as_ref()
+                .ok_or_else(|| JsValue::from_str("no document is open"))?;
+            let bytes = &session.ir.source_bytes;
+            let key = hash_bytes(bytes);
+            let needs_new = state.renderer.as_ref().map(|(k, _)| *k) != Some(key);
+            let fresh = if needs_new {
+                Some(PageRenderer::new(bytes).map_err(js_err)?)
+            } else {
+                None
+            };
+            (key, fresh)
+        };
+        if let Some(renderer) = fresh {
+            state.renderer = Some((key, renderer));
+        }
+        state
+            .renderer
+            .as_ref()
+            .expect("renderer initialized")
+            .1
+            .render_page_png(page_index as usize, scale)
             .map_err(js_err)
     })
 }
@@ -163,7 +197,9 @@ pub fn replace_text_with_options(
         "summary": serde_json::from_str::<serde_json::Value>(&summary).unwrap_or(serde_json::Value::Null),
     });
     STATE.with(|cell| {
-        cell.borrow_mut().last_output = outcome.output_bytes;
+        let mut state = cell.borrow_mut();
+        state.last_output = outcome.output_bytes;
+        state.renderer = None;
     });
     Ok(payload.to_string())
 }
@@ -198,11 +234,15 @@ pub fn get_source_bytes() -> Vec<u8> {
 #[wasm_bindgen]
 pub fn replace_scanned_image(page_index: u32, png_bytes: &[u8]) -> Result<String, JsValue> {
     let img = image::load_from_memory(png_bytes).map_err(js_err)?.to_rgb8();
-    with_session(|s| {
+    let summary = with_session(|s| {
         s.replace_page_image(page_index, img.as_raw(), img.width(), img.height())
             .map_err(js_err)?;
         serde_json::to_string(&s.summary()).map_err(js_err)
-    })
+    })?;
+    STATE.with(|cell| {
+        cell.borrow_mut().renderer = None;
+    });
+    Ok(summary)
 }
 
 /// OCR a scanned PNG with the lightweight ASCII template engine.
@@ -305,4 +345,20 @@ pub fn doclayout_apply_detections(
         serde_json::from_str(detections_json).map_err(js_err)?;
     pdfdecomp_core::layout_onnx::apply_detections_to_regions(&mut regions, &detections);
     serde_json::to_string(&regions).map_err(js_err)
+}
+
+/// Apply ONNX detections to the open session's layout regions and return the
+/// updated summary. Region kinds and reading order are refined in place.
+#[wasm_bindgen]
+pub fn apply_layout_detections(page_index: u32, detections_json: &str) -> Result<String, JsValue> {
+    let detections: Vec<LayoutDetection> = serde_json::from_str(detections_json).map_err(js_err)?;
+    with_session(|s| {
+        let page = s
+            .ir
+            .pages
+            .get_mut(page_index as usize)
+            .ok_or_else(|| JsValue::from_str("page not found"))?;
+        apply_detections_to_regions(&mut page.layout_regions, &detections);
+        serde_json::to_string(&s.summary()).map_err(js_err)
+    })
 }

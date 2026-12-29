@@ -209,3 +209,16 @@ impl DocumentSession {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_document_rejects_invalid_bytes() {
+        assert!(open_document(b"").is_err());
+        assert!(open_document(b"not a pdf at all").is_err());
+        assert!(DocumentSession::open(b"%PDF-1.4
+").is_err());
+    }
+}

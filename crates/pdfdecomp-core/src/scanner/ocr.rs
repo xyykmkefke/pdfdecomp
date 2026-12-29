@@ -77,7 +77,7 @@ pub fn recognize_ascii_line(
         (ink_sum[1] / ink_count) as u8,
         (ink_sum[2] / ink_count) as u8,
     ];
-    let slope = estimate_slope(&ink, cw, ch);
+    let slope = refine_slope(&ink, cw, ch, estimate_slope(&ink, cw, ch));
     let (ink_d, soft_d) = deskew(&ink, &soft, cw, ch, slope);
 
     let mut col_has_ink = vec![false; cw];
@@ -396,6 +396,37 @@ fn estimate_slope(ink: &[bool], cw: usize, ch: usize) -> f32 {
     }
     let slope = (n * sxy - sx * sy) / denom;
     (slope as f32).clamp(-0.08, 0.08)
+}
+
+fn refine_slope(ink: &[bool], cw: usize, ch: usize, initial: f32) -> f32 {
+    let mut best = initial;
+    let mut best_score = -1.0f32;
+    for step in -10..=10 {
+        let slope = (initial + step as f32 * 0.003).clamp(-0.08, 0.08);
+        let score = projection_score(ink, cw, ch, slope);
+        if score > best_score {
+            best_score = score;
+            best = slope;
+        }
+    }
+    best
+}
+
+fn projection_score(ink: &[bool], cw: usize, ch: usize, slope: f32) -> f32 {
+    let mut rows = vec![0.0f32; ch];
+    let center = cw as f32 / 2.0;
+    for x in 0..cw {
+        let near = (slope * (x as f32 - center)).round() as i32;
+        for y in 0..ch {
+            if ink[y * cw + x] {
+                let ny = y as i32 + near;
+                if ny >= 0 && ny < ch as i32 {
+                    rows[ny as usize] += 1.0;
+                }
+            }
+        }
+    }
+    rows.iter().map(|v| v * v).sum()
 }
 
 fn deskew(ink: &[bool], soft: &[f32], cw: usize, ch: usize, slope: f32) -> (Vec<bool>, Vec<f32>) {
