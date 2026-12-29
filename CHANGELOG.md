@@ -4,10 +4,11 @@
 
 ### Third-round hardening and performance
 - Performance: removed redundant glyph/line/page/region clones in layout and patcher; `detect_columns`/`group_lines_into_blocks` now move lines instead of cloning; `ParsedFont::fontdue` is parsed lazily; edit path reuses one `ttf_parser::Face` instead of parsing per character and borrows font metadata instead of cloning it.
-- Measured 50-page benchmark: parse avg 204.5 ms → 153–184 ms standalone (final 183.9 ms; 179–181 ms in `regression.py`/`verify.sh`), edit avg 11.0 ms → 3.3–3.6 ms; layout phase 176 ms → 59 ms; edit path 21 ms → 3.6 ms.
+- Measured 50-page benchmark: parse avg 204.5 ms → 127–184 ms standalone (final 127.3 ms; 135–181 ms in `regression.py`/`verify.sh`), edit avg 11.0 ms → 2.5–3.6 ms; layout phase 176 ms → 59 ms; edit path 21 ms → 3.6 ms.
 - Clippy: project crates (`core`, `gpu`, `wasm`, `mcp`) report 0 warnings; only vendored `allsorts` retains 122 warnings. `cargo fmt --check` baseline recorded (167 diffs / 25 files), no bulk formatting.
 - E2E scripts: `scripts/e2e-onnx.mjs` (5/5, 23 boxes/overlay/PNG), `scripts/e2e-single.mjs` (4/4, `file://` + state export), `scripts/e2e-extension.mjs` (7/7, redirect/DNR toggle/bridge config), `scripts/e2e-bridge.mjs` (4/4, reconnect).
-- Regression: `scripts/test_ocr_accuracy.py` (scan_01 99.13%, scan_04/05 98.25%, 343 boxes), `scripts/verify.sh` updated, CI runs OCR accuracy.
+- Regression: `scripts/test_ocr_accuracy.py` (scan_01/04/05 100%, 343 boxes; thresholds 99.5%/99%/99%), `scripts/verify.sh` updated, CI runs OCR accuracy.
+- OCR: heuristic split acceptance for merged `re`/`ro`/`ri` pairs misread as `m`/`h`, plus filtering of huge low-confidence `?` noise boxes; scan_01/04/05 accuracy 99.13%/98.25%/98.25% → 100%/100%/100%.
 - Desktop: verified `pdfdecomp://` HKCU registration and URI launch; `save_pdf` helper test passes; LineageFS bridge read-only test passes.
 
 ### Core
@@ -32,7 +33,7 @@
 - MCP stdio server: `inspect_document_structure`, `fluid_replace_text`, `extract_semantic_links`, `render_page`, `decode_layout_output`.
 
 ### Build and release
-- `wasm-release` profile (`opt-level = "z"`): WASM 16.21 MB → 14.30 MB (14,301,820 B; gzip 8.02 MB).
-- Release artifacts: NSIS installer 10.84 MiB (11,368,263 B, SHA-256 c12d8a0e…5630a), single-file HTML 18.33 MiB (19,223,921 B, SHA-256 ec8e9f91…3a2c), `release/SHA256SUMS.txt`, `scripts/release_smoke.py`.
+- `wasm-release` profile (`opt-level = "z"`): WASM 16.21 MB → 14.30 MB (14,302,692 B; gzip 8.02 MB).
+- Release artifacts: NSIS installer 10.84 MiB (11,365,287 B, SHA-256 9aadb027…e338d), single-file HTML 18.33 MiB (19,225,081 B, SHA-256 4820375b…f2e5c), `release/SHA256SUMS.txt`, `scripts/release_smoke.py`.
 - CI: core/GPU tests, 31-fixture regression, bridge/multi-edit/ONNX/OCR tests, optional real PDF regression, wasm32 + web build.
 - Scripts: `regression.py`, `real_pdf_regression.py`, `render_compare.py`, `test_bridge.py`, `test_lineagefs_bridge.py`, `test_multi_edit.py`, `test_layout_onnx.py`, `test_ocr_accuracy.py`, `measure_memory.py`, `release_smoke.py`, `fetch_doclayout_model.py`, `e2e-browser.mjs`, `e2e-onnx.mjs`, `e2e-single.mjs`, `e2e-extension.mjs`, `e2e-bridge.mjs`.

@@ -136,7 +136,11 @@ pub fn recognize_page_ascii(
             font_bytes,
             font_size,
         )?;
-        out.extend(boxes);
+        out.extend(boxes.into_iter().filter(|b| {
+            let bw = b.x1.saturating_sub(b.x0);
+            let bh = b.y1.saturating_sub(b.y0);
+            !(b.text == "?" && (bw > width / 2 || bh > height / 12))
+        }));
     }
     Ok(out)
 }

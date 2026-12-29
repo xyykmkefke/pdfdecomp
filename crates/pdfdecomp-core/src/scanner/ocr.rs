@@ -164,6 +164,7 @@ pub fn recognize_ascii_line(
             th,
         );
         let mut split: Option<(usize, char, char, usize, usize, usize, usize)> = None;
+        let mut best_cand: Option<(f32, f32, usize, char, char, usize, usize, usize, usize)> = None;
         let width = e - s;
         if width >= 12 && gy1 > gy0 + 7 {
             let mut col_counts = vec![0usize; width];
@@ -216,8 +217,28 @@ pub fn recognize_ascii_line(
                 );
                 let min_score = ls.min(rs);
                 let sum_score = ls + rs;
+                if ls > 0.55 && rs > 0.55 && best_cand.map(|c| min_score > c.0).unwrap_or(true) {
+                    best_cand = Some((min_score, sum_score, split_x, lc, rc, lgy0, lgy1, rgy0, rgy1));
+                }
                 if ls > 0.55 && rs > 0.55 && min_score > best_split_score && sum_score > best_split_sum {
                     best_split_sum = sum_score;
+                    split = Some((split_x, lc, rc, lgy0, lgy1, rgy0, rgy1));
+                }
+            }
+        }
+        if split.is_none() {
+            if let Some((min_score, sum_score, split_x, lc, rc, lgy0, lgy1, rgy0, rgy1)) = best_cand {
+                let heuristic = (best_ch == 'm'
+                    && lc == 'r'
+                    && matches!(rc, 'e' | 'o')
+                    && min_score > 0.78
+                    && sum_score > 1.55)
+                    || (best_ch == 'h'
+                        && lc == 'r'
+                        && rc == 'I'
+                        && min_score > 0.72
+                        && sum_score > 1.45);
+                if heuristic {
                     split = Some((split_x, lc, rc, lgy0, lgy1, rgy0, rgy1));
                 }
             }
