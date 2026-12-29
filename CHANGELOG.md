@@ -2,6 +2,12 @@
 
 ## v1.0.0 — 2026-12-29
 
+### Sixth-round build and cross-platform hardening
+- `build.mjs`: resolves `cargo`/`wasm-bindgen` from `PATH` or `CARGO_HOME`/`~/.cargo/bin`, and resolves a working Windows `npm.cmd` (system Node install before PATH shim); subprocesses inherit the resolved tool path.
+- Verified full `node build.mjs` (WASM → wasm-bindgen → wasm-opt → Web → shell sync → single-file HTML) and `node build.mjs --skip-wasm --skip-web --installer` (Tauri/NSIS) locally; release smoke 16/16.
+- Tests resolve the release CLI as `pdfdecomp.exe` on Windows and `pdfdecomp` elsewhere; CI `core-and-regression` and `wasm-and-web` green on `d2bf24f`.
+- README/CHANGELOG updated for cross-platform CLI examples, current build entrypoints, and local release artifact policy.
+
 ### Fifth-round repository standardization
 - Standardized repository layout modeled on `a-room-of-ones-cipher`: tests moved from `scripts/` to `tests/`, utility generators stay in `scripts/`, both folders documented with README files.
 - Added root `build.mjs`, `package.json`, `.editorconfig`; `node build.mjs --skip-wasm` verified (web build, shell sync, HTML bundle, SHA update). Windows `.cmd` invocation fixed.

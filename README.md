@@ -20,7 +20,7 @@ PdfDecomp 把 PDF 当作可执行的「活体文档」：逆向解析内容流�
 | 项目名 | PdfDecomp · 活体 PDF 逆向排版引擎 |
 | 版本 | v1.0.0 |
 | 仓库位置 | 工作区子目录 `pdfdecomp/` |
-| 状态 | 核心、Web/扩展/桌面/单文件/MCP/桥接/ONNX/OCR 完成，已完成四轮打磨 |
+| 状态 | 核心、Web/扩展/桌面/单文件/MCP/桥接/ONNX/OCR 完成，已完成五轮打磨与构建/CI 收尾 |
 | 交付形态 | Rust 内核 + WASM + WebGPU 视口 + Edge 扩展 + Tauri 桌面壳 + 单文件 HTML + MCP/CLI |
 | 仓库约定 | 根目录保留源码、构建脚本、测试与文档；工作区报告/截图在仓库外；`release/` 为本地构建产物，不纳入 git |
 
@@ -99,9 +99,9 @@ export PATH="$HOME/.cargo/bin:$PATH"
 cargo test -p pdfdecomp-core --release --lib
 cargo test -p pdfdecomp-gpu --release
 cargo build --release -p pdfdecomp-mcp
-./target/release/pdfdecomp.exe inspect tests/fixtures/paper_01.pdf --blocks
-./target/release/pdfdecomp.exe replace tests/fixtures/paper_01.pdf 59 "龘靐齉爩䶮 活体编辑" --out out.pdf
-./target/release/pdfdecomp.exe render-page tests/fixtures/paper_01.pdf 0 --scale 2 --out page.png
+./target/release/pdfdecomp inspect tests/fixtures/paper_01.pdf --blocks   # Windows 为 pdfdecomp.exe
+./target/release/pdfdecomp replace tests/fixtures/paper_01.pdf 59 "龘靐齉爩䶮 活体编辑" --out out.pdf
+./target/release/pdfdecomp render-page tests/fixtures/paper_01.pdf 0 --scale 2 --out page.png
 "/c/Program Files/qpdf/bin/qpdf.exe" --check out.pdf
 ```
 
@@ -118,9 +118,10 @@ npm run preview   # http://127.0.0.1:4173/?src=sample.pdf
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
-node build.mjs              # 完整构建
+node build.mjs              # 完整构建（WASM + Web + 壳资源 + 单文件 HTML）
 node build.mjs --skip-wasm  # 仅重建 Web/壳资源/单文件 HTML
 node build.mjs --skip-wasm --installer  # 追加 NSIS 安装包
+node build.mjs --installer  # 完整构建并追加 NSIS 安装包
 ```
 
 WASM 手动重建：
@@ -241,7 +242,7 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
   - `node tests/e2e-browser.mjs 9225 127.0.0.1:4173`、`node tests/e2e-onnx.mjs 9225 127.0.0.1:4173`、`node tests/e2e-single.mjs 9225 release/paper_01.pdfdecomp.html`、`node tests/e2e-bridge.mjs 9225 127.0.0.1:4173 4181`
   - 扩展：在 `tests/fixtures` 运行 `python -m http.server 4180 --bind 127.0.0.1`，Edge 9224 加 `--disable-extensions-except=packages/shell-edge-ext --load-extension=packages/shell-edge-ext`，运行 `node tests/e2e-extension.mjs 9224 4180 <extensionId>`
 - NSIS 安装/卸载：静默安装到 `%LOCALAPPDATA%\PdfDecomp` 成功，创建桌面/开始菜单快捷方式与 `pdfdecomp://` 协议注册，安装版 exe 通过 URI 拉起并响应；静默卸载后文件、快捷方式、协议与卸载注册表项清理干净，测试后已恢复原开发版协议注册。
-- 发布产物：NSIS 安装包 10.84 MiB（11,365,287 B，含最新 UI/WASM 与 `pdfdecomp://` 协议注册，SHA-256 `9aadb027…e338d`）、单文件 HTML 18.33 MiB（19,225,081 B，SHA-256 `4820375b…f2e5c`）、优化后 WASM 14.30 MB（14,302,692 B，gzip 约 8.02 MB）；`tests/release_smoke.py` 16/16 通过
+- 发布产物：本地 `release/` 保留 NSIS 安装包（约 10.84 MiB）、单文件 HTML（约 18.34 MiB）与 `SHA256SUMS.txt`（不纳入 git，以该文件为准）；WASM 约 14.30 MB（gzip 约 8.02 MB）；`tests/release_smoke.py` 16/16 通过。第六轮验证 `node build.mjs` 完整构建与 `--installer` 安装包构建均通过。
 
 ## 自打磨记录
 
@@ -250,6 +251,7 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - **第三轮 · 性能与工程**：去除非必要 glyph/line/page/region 克隆、移动 `Line`、惰性 `fontdue`、复用 `ttf_parser::Face`；50 页解析 204.5→179–181ms（独立 bench 最低 153ms）、编辑 11.0→3.3ms；项目 crate clippy 0 warning；新增 ONNX/单文件/扩展/桥接 E2E 与 OCR 准确率脚本。
 - **第四轮 · OCR 与安装包**：修复倾斜样本 `re`/`ro`/`ri` 合并字形误判与超大 `?` 噪声框，scan_01/04/05 准确率 100%；NSIS 静默安装/卸载、快捷方式/协议注册、安装版 URI 拉起闭环验证；50 页解析 127–181ms、编辑 2.5–3.3ms。
 - **第五轮 · 标准仓库**：测试脚本归入 `tests/`、新增根 `build.mjs`/`package.json`、README 立项信息/交付物/验收/自打磨/目录、CI 与路径同步、GitHub 远端配置。
+- **第六轮 · 构建与跨平台收尾**：`build.mjs` 自动解析 `cargo`/`wasm-bindgen`/`npm`（含 Windows 系统 npm 与 `CARGO_HOME`），完整构建与 `--installer` 通过；测试跨平台选择 CLI 可执行文件名；CI 两作业通过。
 
 ## 已知限制
 
@@ -263,7 +265,7 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - Tauri 壳已完成 `cargo check`、release 构建与 NSIS 安装包构建；预编译二进制位于 `packages/shell-desktop/dist/pdfdecomp-desktop.exe`，安装包位于 `packages/shell-desktop/dist/PdfDecomp_0.1.0_x64-setup.exe` 与 `release/`。已验证 `HKCU\Software\Classes\pdfdecomp` 注册与 `pdfdecomp://open?...` URI 拉起（进程响应、窗口标题正确）；`save_pdf` 临时目录单测通过。
 - 仓库已配置 GitHub 私有远端 `https://github.com/xyykmkefke/pdfdecomp`（`origin`/`main`）与 GitHub Actions CI（含 `workflow_dispatch`、桥接/多编辑/ONNX 离线回归/真实 PDF 可选任务）；未创建 PR。
 - 新增 CLI 子命令：`layout-detect`（解码 ONNX 输出 JSON）、`bridge`（探测本地桥端点）；桌面壳注册 `pdfdecomp://` 协议并监听深链；`tests/measure_memory.py` 可测峰值内存。
-- 其他脚本：`tests/test_bridge.py`（6/6）、`tests/test_lineagefs_bridge.py`（只读 auth/resolve/read 796 B）、`tests/test_multi_edit.py`（5 轮 qpdf 通过）、`tests/test_ocr_accuracy.py`（scan_01/04/05 均 100%）、`tests/e2e-onnx.mjs`（5/5）、`tests/e2e-single.mjs`（4/4）、`tests/e2e-extension.mjs`（7/7）、`tests/e2e-bridge.mjs`（4/4）、`tests/render_compare.py`（hayro vs PyMuPDF MAE 1.46–3.28）、`tests/release_smoke.py`（16/16）。
+- 其他脚本：`tests/test_bridge.py`（6/6）、`tests/test_lineagefs_bridge.py`（只读 auth/resolve/read 796 B；隔离临时 daemon 写回 57,118 B 通过）、`tests/test_multi_edit.py`（5 轮 qpdf 通过）、`tests/test_ocr_accuracy.py`（scan_01/04/05 均 100%）、`tests/e2e-onnx.mjs`（5/5）、`tests/e2e-single.mjs`（4/4）、`tests/e2e-extension.mjs`（7/7）、`tests/e2e-bridge.mjs`（4/4）、`tests/render_compare.py`（hayro vs PyMuPDF MAE 1.46–3.28）、`tests/release_smoke.py`（16/16）。
 - 第三方许可证见 `THIRD_PARTY_NOTICES.md`；体积/懒加载实验见 `PdfDecomp-体积与懒加载实验.md`。
 
 ## 目录

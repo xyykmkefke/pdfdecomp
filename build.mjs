@@ -15,8 +15,50 @@ const skipWeb = args.has('--skip-web');
 const noOptimize = args.has('--no-optimize');
 const withInstaller = args.has('--installer');
 
-const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-const cargoCmd = process.platform === 'win32' ? 'cargo.exe' : 'cargo';
+const cargoBin = path.join(process.env.CARGO_HOME || path.join(os.homedir(), '.cargo'), 'bin');
+const toolPath = [cargoBin, process.env.PATH || ''].filter(Boolean).join(path.delimiter);
+
+function runCapture(cmd, cmdArgs) {
+  return spawnSync(cmd, cmdArgs, {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, PATH: toolPath },
+  });
+}
+
+function resolveNpm() {
+  if (process.platform !== 'win32') return 'npm';
+  const candidates = [
+    process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'nodejs', 'npm.cmd'),
+    process.env['ProgramFiles(x86)'] && path.join(process.env['ProgramFiles(x86)'], 'nodejs', 'npm.cmd'),
+    'npm.cmd',
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    if (path.isAbsolute(candidate) && !fs.existsSync(candidate)) continue;
+    const probe = spawnSync(`"${candidate}" --version`, [], {
+      cwd: root,
+      shell: true,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: toolPath },
+    });
+    if (!probe.error && probe.status === 0) return candidate;
+  }
+  return 'npm.cmd';
+}
+
+const npmCmd = resolveNpm();
+
+function resolveTool(name) {
+  const exe = process.platform === 'win32' ? `${name}.exe` : name;
+  for (const candidate of [name, exe, path.join(cargoBin, exe), path.join(cargoBin, name)]) {
+    const probe = runCapture(candidate, ['--version']);
+    if (!probe.error && probe.status === 0) return candidate;
+  }
+  return process.platform === 'win32' ? exe : name;
+}
+
+const cargoCmd = resolveTool('cargo');
+const wasmBindgenCmd = resolveTool('wasm-bindgen');
 
 function run(cmd, cmdArgs, options = {}) {
   console.log(`\n$ ${cmd} ${cmdArgs.join(' ')}`);
@@ -29,6 +71,7 @@ function run(cmd, cmdArgs, options = {}) {
       cwd: root,
       stdio: 'inherit',
       shell: useShell,
+      env: { ...process.env, PATH: toolPath },
       ...options,
     },
   );
@@ -36,10 +79,6 @@ function run(cmd, cmdArgs, options = {}) {
   if (result.status !== 0) {
     throw new Error(`${cmd} exited with code ${result.status}`);
   }
-}
-
-function runCapture(cmd, cmdArgs) {
-  return spawnSync(cmd, cmdArgs, { cwd: root, encoding: 'utf8' });
 }
 
 function copyFile(src, dst) {
@@ -100,7 +139,7 @@ function buildWasm() {
   const target = path.join(root, 'target', 'wasm32-unknown-unknown', 'wasm-release', 'pdfdecomp_wasm.wasm');
   const pkg = path.join(root, 'packages', 'web-viewport', 'src', 'wasm', 'pkg');
   run(cargoCmd, ['build', '-p', 'pdfdecomp-wasm', '--target', 'wasm32-unknown-unknown', '--profile', 'wasm-release']);
-  run('wasm-bindgen', [target, '--out-dir', pkg, '--target', 'web', '--out-name', 'pdfdecomp_wasm']);
+  run(wasmBindgenCmd, [target, '--out-dir', pkg, '--target', 'web', '--out-name', 'pdfdecomp_wasm']);
   if (noOptimize) return;
   const wasmOpt = resolveWasmOpt();
   if (!wasmOpt) {
