@@ -1,5 +1,6 @@
+use std::net::{TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use clap::{Parser, Subcommand};
 use pdfdecomp_core::patcher::PatchOptions;
@@ -82,6 +83,28 @@ enum Commands {
         png: PathBuf,
         #[arg(long, default_value_t = 28.0)]
         font_size: f32,
+    },
+    /// Decode a DocLayout-YOLO ONNX output tensor from JSON.
+    LayoutDetect {
+        /// JSON file: { output: number[], shape: number[], width, height, media_box?: [x0,y0,x1,y1] }
+        #[arg(long)]
+        input: PathBuf,
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long, default_value_t = 0.25)]
+        conf: f32,
+        #[arg(long, default_value_t = 0.45)]
+        iou: f32,
+        #[arg(long, default_value_t = 1024)]
+        target: u32,
+    },
+    /// Probe a local PdfDecomp/LineageFS WebSocket bridge endpoint.
+    Bridge {
+        /// Bridge URL or host:port, e.g. ws://127.0.0.1:60341/bridge
+        #[arg(long)]
+        probe: String,
+        #[arg(long, default_value_t = 1500)]
+        timeout_ms: u64,
     },
     /// Run the scanned-page OCR/inpainting pipeline on a PNG.
     ScanEdit {
@@ -276,6 +299,99 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 })
                 .collect();
             println!("{}", serde_json::to_string_pretty(&payload)?);
+        }
+        Commands::LayoutDetect {
+            input,
+            out,
+            conf,
+            iou,
+            target,
+        } => {
+            let raw = std::fs::read_to_string(&input)?;
+            let value: serde_json::Value = serde_json::from_str(&raw)?;
+            let output: Vec<f32> = value
+                .get("output")
+                .and_then(|v| v.as_array())
+                .ok_or("input JSON must contain output: number[]")?
+                .iter()
+                .map(|v| v.as_f64().map(|n| n as f32).ok_or("output must contain numbers"))
+                .collect::<Result<Vec<_>, _>>()?;
+            let shape: Vec<usize> = value
+                .get("shape")
+                .and_then(|v| v.as_array())
+                .ok_or("input JSON must contain shape: number[]")?
+                .iter()
+                .map(|v| v.as_u64().map(|n| n as usize).ok_or("shape must contain integers"))
+                .collect::<Result<Vec<_>, _>>()?;
+            let width = value.get("width").and_then(|v| v.as_u64()).unwrap_or(1024) as u32;
+            let height = value.get("height").and_then(|v| v.as_u64()).unwrap_or(1024) as u32;
+            let media_box = match value.get("media_box").and_then(|v| v.as_array()) {
+                Some(arr) if arr.len() == 4 => {
+                    let nums: Vec<f32> = arr
+                        .iter()
+                        .map(|v| v.as_f64().map(|n| n as f32).ok_or("media_box must contain numbers"))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    pdfdecomp_core::ir::PdfRect::new(nums[0], nums[1], nums[2], nums[3])
+                }
+                _ => pdfdecomp_core::ir::PdfRect::new(0.0, 0.0, width as f32, height as f32),
+            };
+            let transform = pdfdecomp_core::layout_onnx::letterbox_transform(width, height, target);
+            let detections = pdfdecomp_core::layout_onnx::decode_doclayout_yolo(
+                &output,
+                &shape,
+                &transform,
+                &media_box,
+                conf,
+                iou,
+            );
+            let payload = json!({
+                "count": detections.len(),
+                "detections": detections,
+                "transform": transform,
+                "media_box": media_box,
+            });
+            let text = serde_json::to_string_pretty(&payload)?;
+            if let Some(path) = out {
+                std::fs::write(path, &text)?;
+            } else {
+                println!("{text}");
+            }
+        }
+        Commands::Bridge { probe, timeout_ms } => {
+            let trimmed = probe
+                .trim()
+                .trim_start_matches("ws://")
+                .trim_start_matches("wss://")
+                .trim_start_matches("http://")
+                .trim_start_matches("https://");
+            let host_port = trimmed.split('/').next().unwrap_or(trimmed);
+            let addr = if host_port.contains(':') {
+                host_port.to_string()
+            } else {
+                format!("{host_port}:80")
+            };
+            let timeout = Duration::from_millis(timeout_ms);
+            let mut last_err = String::new();
+            let mut reachable = false;
+            for sock in addr.to_socket_addrs()? {
+                match TcpStream::connect_timeout(&sock, timeout) {
+                    Ok(_) => {
+                        reachable = true;
+                        break;
+                    }
+                    Err(err) => last_err = err.to_string(),
+                }
+            }
+            let payload = json!({
+                "probe": probe,
+                "address": addr,
+                "reachable": reachable,
+                "error": if reachable { serde_json::Value::Null } else { serde_json::Value::String(last_err) },
+            });
+            println!("{}", serde_json::to_string_pretty(&payload)?);
+            if !reachable {
+                return Err(format!("bridge endpoint {addr} is not reachable").into());
+            }
         }
         Commands::ScanEdit {
             png,

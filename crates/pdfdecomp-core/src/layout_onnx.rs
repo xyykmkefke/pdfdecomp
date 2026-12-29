@@ -275,7 +275,7 @@ pub fn apply_detections_to_regions(
         let mut best: Option<(&LayoutDetection, f32)> = None;
         for det in detections {
             let overlap = iou(&region.bbox, &det.bbox);
-            if overlap > 0.25 && best.map_or(true, |(_, score)| overlap > score) {
+            if overlap > 0.25 && best.is_none_or(|(_, score)| overlap > score) {
                 best = Some((det, overlap));
             }
         }

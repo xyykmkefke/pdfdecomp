@@ -26,6 +26,18 @@
         <span>可选 DocLayout-YOLO ONNX 模型 URL：</span>
         <input id="layoutModel" type="text" placeholder="./models/doclayout_yolo_docstructbench_imgsz1024.onnx" style="flex:1;min-width:0;background:#0e1116;color:#e8edf5;border:1px solid rgba(255,255,255,.18);border-radius:6px;padding:5px 8px" />
       </label>
+      <label style="margin-top:12px">
+        <span>可选桥接 WebSocket URL：</span>
+        <input id="bridgeUrl" type="text" placeholder="ws://127.0.0.1:60341/bridge" style="flex:1;min-width:0;background:#0e1116;color:#e8edf5;border:1px solid rgba(255,255,255,.18);border-radius:6px;padding:5px 8px" />
+      </label>
+      <label style="margin-top:8px">
+        <span>可选 LineageFS URI：</span>
+        <input id="bridgeUri" type="text" placeholder="lineagefs://file/..." style="flex:1;min-width:0;background:#0e1116;color:#e8edf5;border:1px solid rgba(255,255,255,.18);border-radius:6px;padding:5px 8px" />
+      </label>
+      <label style="margin-top:8px">
+        <span>可选桥接 Token（仅本地存储）：</span>
+        <input id="bridgeToken" type="password" placeholder="token" style="flex:1;min-width:0;background:#0e1116;color:#e8edf5;border:1px solid rgba(255,255,255,.18);border-radius:6px;padding:5px 8px" />
+      </label>
       <button id="save">保存设置</button>
       <span id="status"></span>
     </div>

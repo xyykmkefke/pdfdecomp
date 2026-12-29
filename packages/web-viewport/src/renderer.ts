@@ -135,6 +135,13 @@ export class SpatialRenderer {
   private dragMoved = 0;
   private portalDragLink: SemanticLink | null = null;
   private portalDragActive = false;
+  private portalPan: {
+    portal: PortalState;
+    startX: number;
+    startY: number;
+    panX: number;
+    panY: number;
+  } | null = null;
   private lastPointer = { x: 0, y: 0 };
   private lastFrameTime = 0;
   private fps = 0;
@@ -531,14 +538,30 @@ export class SpatialRenderer {
     if (sx > cw * 0.55) x = cw - PORTAL_WIDTH - 20;
     x = Math.max(20, Math.min(cw - PORTAL_WIDTH - 20, x));
     const y = Math.max(20, Math.min(ch - PORTAL_HEIGHT - 20, sy - PORTAL_HEIGHT / 2));
+    const existing = this.portals.find(
+      (p) => p.targetPage === link.target_page_index && p.link.label === link.label,
+    );
+    if (existing) {
+      existing.rect = { x, y, w: PORTAL_WIDTH, h: PORTAL_HEIGHT };
+      existing.zoom = 1;
+      existing.panX = 0;
+      existing.panY = 0;
+      existing.open = true;
+      this.callbacks.onPortalChange?.(existing);
+      this.dirty = true;
+      return;
+    }
     const portal: PortalState = {
       link,
       rect: { x, y, w: PORTAL_WIDTH, h: PORTAL_HEIGHT },
       zoom: 1,
+      panX: 0,
+      panY: 0,
       open: true,
       targetPage: link.target_page_index,
     };
-    this.portals = [portal];
+    this.portals.push(portal);
+    if (this.portals.length > 3) this.portals.shift();
     this.callbacks.onPortalChange?.(portal);
     this.dirty = true;
   }
@@ -546,6 +569,7 @@ export class SpatialRenderer {
   closePortal(): void {
     if (this.portals.length === 0) return;
     this.portals = [];
+    this.portalPan = null;
     this.callbacks.onPortalChange?.(null);
     this.dirty = true;
   }
@@ -554,14 +578,46 @@ export class SpatialRenderer {
     return this.portals[0] ?? null;
   }
 
+  getPortals(): PortalState[] {
+    return this.portals;
+  }
+
+  private portalAt(sx: number, sy: number): PortalState | null {
+    for (let i = this.portals.length - 1; i >= 0; i -= 1) {
+      if (this.pointInRect(sx, sy, this.portals[i].rect)) return this.portals[i];
+    }
+    return null;
+  }
+
+  private portalCropRect(target: PageRenderData, portal: PortalState): { x0: number; y0: number; x1: number; y1: number } {
+    const size = pageDisplaySize(target);
+    const tr = pdfRectToDisplay(target, portal.link.target_bbox);
+    const margin = 18;
+    const baseW = Math.max(1, tr.x1 - tr.x0 + margin * 2);
+    const baseH = Math.max(1, tr.y1 - tr.y0 + margin * 2);
+    const zoom = Math.max(0.4, Math.min(4, portal.zoom || 1));
+    const cropW = baseW / zoom;
+    const cropH = baseH / zoom;
+    const cx = (tr.x0 + tr.x1) / 2 + (portal.panX ?? 0);
+    const cy = (tr.y0 + tr.y1) / 2 + (portal.panY ?? 0);
+    const x0 = Math.max(0, Math.min(size.width - cropW, cx - cropW / 2));
+    const y0 = Math.max(0, Math.min(size.height - cropH, cy - cropH / 2));
+    return {
+      x0,
+      y0,
+      x1: Math.min(size.width, x0 + cropW),
+      y1: Math.min(size.height, y0 + cropH),
+    };
+  }
+
   private bindEvents(): void {
     this.canvas.addEventListener('wheel', (ev) => {
       ev.preventDefault();
       const rect = this.canvas.getBoundingClientRect();
       const sx = ev.clientX - rect.left;
       const sy = ev.clientY - rect.top;
-      const portal = this.portals[0];
-      if (portal && this.pointInRect(sx, sy, portal.rect)) {
+      const portal = this.portalAt(sx, sy);
+      if (portal) {
         portal.zoom = Math.max(0.4, Math.min(4, portal.zoom * (ev.deltaY < 0 ? 1.12 : 0.89)));
         this.dirty = true;
         return;
@@ -579,7 +635,17 @@ export class SpatialRenderer {
       const rect = this.canvas.getBoundingClientRect();
       const sx = ev.clientX - rect.left;
       const sy = ev.clientY - rect.top;
-      this.portalDragLink = this.linkAtScreen(sx, sy);
+      const portal = this.portalAt(sx, sy);
+      this.portalPan = portal
+        ? {
+            portal,
+            startX: ev.clientX,
+            startY: ev.clientY,
+            panX: portal.panX ?? 0,
+            panY: portal.panY ?? 0,
+          }
+        : null;
+      this.portalDragLink = portal ? null : this.linkAtScreen(sx, sy);
       this.portalDragActive = false;
       this.dragging = true;
       this.dragMoved = 0;
@@ -596,6 +662,23 @@ export class SpatialRenderer {
         const dx = ev.clientX - this.lastPointer.x;
         const dy = ev.clientY - this.lastPointer.y;
         this.dragMoved += Math.abs(dx) + Math.abs(dy);
+        if (this.portalPan) {
+          const { portal, startX, startY, panX, panY } = this.portalPan;
+          const target = this.pages[portal.targetPage];
+          if (target) {
+            const size = pageDisplaySize(target);
+            const tr = pdfRectToDisplay(target, portal.link.target_bbox);
+            const baseW = Math.max(1, tr.x1 - tr.x0 + 36);
+            const scale = baseW / (portal.rect.w * Math.max(0.4, portal.zoom || 1));
+            const nextPanX = panX - (ev.clientX - startX) * scale;
+            const nextPanY = panY - (ev.clientY - startY) * scale;
+            portal.panX = Math.max(-size.width, Math.min(size.width, nextPanX));
+            portal.panY = Math.max(-size.height, Math.min(size.height, nextPanY));
+          }
+          this.lastPointer = { x: ev.clientX, y: ev.clientY };
+          this.dirty = true;
+          return;
+        }
         if (this.portalDragLink) {
           if (this.dragMoved >= 5) {
             this.portalDragActive = true;
@@ -630,6 +713,10 @@ export class SpatialRenderer {
       const rect = this.canvas.getBoundingClientRect();
       const sx = ev.clientX - rect.left;
       const sy = ev.clientY - rect.top;
+      if (this.portalPan) {
+        this.portalPan = null;
+        return;
+      }
       if (this.portalDragLink) {
         if (this.portalDragActive) {
           this.openPortalAt(this.portalDragLink, sx, sy);
@@ -641,8 +728,7 @@ export class SpatialRenderer {
         return;
       }
       if (this.dragMoved < 5) {
-        const portal = this.portals[0];
-        if (portal && !this.pointInRect(sx, sy, portal.rect)) {
+        if (this.portals.length > 0 && !this.portalAt(sx, sy)) {
           this.closePortal();
         }
         const ocrBox = this.ocrBoxAtScreen(sx, sy);
@@ -726,7 +812,11 @@ export class SpatialRenderer {
       el.style.display = 'block';
       el.style.left = `${portal.rect.x + 10}px`;
       el.style.top = `${portal.rect.y + 8}px`;
-      el.textContent = `${portal.link.label} → p.${portal.link.target_page_index + 1} · Esc 关闭`;
+      el.textContent = `${portal.link.label} → p.${portal.link.target_page_index + 1} · ${Math.round((portal.zoom || 1) * 100)}% · Esc 关闭`;
+      el.setAttribute('role', 'dialog');
+      el.setAttribute('aria-label', `语义 Portal：${portal.link.label}，目标第 ${portal.link.target_page_index + 1} 页，缩放 ${Math.round((portal.zoom || 1) * 100)}%`);
+      el.tabIndex = 0;
+      el.title = '滚轮缩放 · 拖动平移 · Esc 关闭';
     }
   }
 
@@ -970,12 +1060,11 @@ export class SpatialRenderer {
       if (target && entry) {
         entry.lastUsed = performance.now();
         const size = pageDisplaySize(target);
-        const tr = pdfRectToDisplay(target, portal.link.target_bbox);
-        const margin = 18;
-        const u0 = Math.max(0, (tr.x0 - margin) / size.width);
-        const v0 = Math.max(0, (tr.y0 - margin) / size.height);
-        const u1 = Math.min(1, (tr.x1 + margin) / size.width);
-        const v1 = Math.min(1, (tr.y1 + margin) / size.height);
+        const crop = this.portalCropRect(target, portal);
+        const u0 = Math.max(0, crop.x0 / size.width);
+        const v0 = Math.max(0, crop.y0 / size.height);
+        const u1 = Math.min(1, crop.x1 / size.width);
+        const v1 = Math.min(1, crop.y1 / size.height);
         const start = texVerts.length / 8;
         this.pushTexQuad(texVerts, px0 + 2, py0 + 2, px1 - 2, py1 - 2, u0, v0, u1, v1, white);
         draws.push({ bindGroup: entry.bindGroup, start, count: 6 });
@@ -1171,12 +1260,11 @@ export class SpatialRenderer {
       const canvas = this.pageCanvasCache.get(portal.targetPage);
       if (target && canvas) {
         const size = pageDisplaySize(target);
-        const tr = pdfRectToDisplay(target, portal.link.target_bbox);
-        const margin = 18;
-        const sx = Math.max(0, (tr.x0 - margin) / size.width) * canvas.width;
-        const sy = Math.max(0, (tr.y0 - margin) / size.height) * canvas.height;
-        const sw = Math.min(1, (tr.x1 + margin) / size.width) * canvas.width - sx;
-        const sh = Math.min(1, (tr.y1 + margin) / size.height) * canvas.height - sy;
+        const crop = this.portalCropRect(target, portal);
+        const sx = Math.max(0, crop.x0 / size.width) * canvas.width;
+        const sy = Math.max(0, crop.y0 / size.height) * canvas.height;
+        const sw = Math.max(1, (crop.x1 - crop.x0) / size.width * canvas.width);
+        const sh = Math.max(1, (crop.y1 - crop.y0) / size.height * canvas.height);
         ctx.drawImage(canvas, sx, sy, sw, sh, r.x + 2, r.y + 2, r.w - 4, r.h - 4);
       } else {
         void this.ensurePageCanvas(portal.targetPage).then((c) => {

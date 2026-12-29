@@ -146,7 +146,8 @@ pub fn recognize_ascii_line(
     } else {
         font_size.max(8.0)
     };
-    let templates = build_templates(&font, line_font_size);
+    let (tw, th) = if slope.abs() > 0.01 { (28usize, 36usize) } else { (20usize, 28usize) };
+    let templates = build_templates(&font, line_font_size, tw, th);
     let mut out = Vec::new();
     for (s, e, gy0, gy1) in glyph_spans {
         let (best_ch, best_score) = best_match(
@@ -159,6 +160,8 @@ pub fn recognize_ascii_line(
             baseline,
             line_font_size,
             &templates,
+            tw,
+            th,
         );
         let mut split: Option<(usize, char, char, usize, usize, usize, usize)> = None;
         let width = e - s;
@@ -195,6 +198,8 @@ pub fn recognize_ascii_line(
                     baseline,
                     line_font_size,
                     &templates,
+                    tw,
+                    th,
                 );
                 let (rc, rs) = best_match(
                     &soft_d,
@@ -206,6 +211,8 @@ pub fn recognize_ascii_line(
                     baseline,
                     line_font_size,
                     &templates,
+                    tw,
+                    th,
                 );
                 let min_score = ls.min(rs);
                 let sum_score = ls + rs;
@@ -307,8 +314,10 @@ fn best_match(
     baseline: f32,
     line_font_size: f32,
     templates: &[(char, Vec<f32>, f32, f32, f32)],
+    tw: usize,
+    th: usize,
 ) -> (char, f32) {
-    let bitmap = normalize_soft(soft, cw, s, gy0, e, gy1, 20, 28);
+    let bitmap = normalize_soft(soft, cw, s, gy0, e, gy1, tw, th);
     let aspect = (e - s) as f32 / (gy1 - gy0).max(1) as f32;
     let above_ratio = (baseline - gy0 as f32).max(0.0) / line_font_size.max(1.0);
     let below_ratio = (gy1 as f32 - baseline).max(0.0) / line_font_size.max(1.0);
@@ -399,6 +408,9 @@ fn estimate_slope(ink: &[bool], cw: usize, ch: usize) -> f32 {
 }
 
 fn refine_slope(ink: &[bool], cw: usize, ch: usize, initial: f32) -> f32 {
+    if initial.abs() < 0.005 {
+        return 0.0;
+    }
     let mut best = initial;
     let mut best_score = -1.0f32;
     for step in -10..=10 {
@@ -419,7 +431,7 @@ fn projection_score(ink: &[bool], cw: usize, ch: usize, slope: f32) -> f32 {
         let near = (slope * (x as f32 - center)).round() as i32;
         for y in 0..ch {
             if ink[y * cw + x] {
-                let ny = y as i32 + near;
+                let ny = y as i32 - near;
                 if ny >= 0 && ny < ch as i32 {
                     rows[ny as usize] += 1.0;
                 }
@@ -457,7 +469,7 @@ fn deskew(ink: &[bool], soft: &[f32], cw: usize, ch: usize, slope: f32) -> (Vec<
     (ink_d, soft_d)
 }
 
-fn build_templates(font: &fontdue::Font, font_size: f32) -> Vec<(char, Vec<f32>, f32, f32, f32)> {
+fn build_templates(font: &fontdue::Font, font_size: f32, tw: usize, th: usize) -> Vec<(char, Vec<f32>, f32, f32, f32)> {
     let mut out = Vec::new();
     for scale in [1.0f32, 0.9, 1.1] {
         let size = (font_size * scale).max(6.0);
@@ -473,7 +485,7 @@ fn build_templates(font: &fontdue::Font, font_size: f32) -> Vec<(char, Vec<f32>,
             for (i, &b) in bitmap.iter().enumerate() {
                 soft[i] = b as f32 / 255.0;
             }
-            let norm = normalize_soft(&soft, w, 0, 0, w, h, 20, 28);
+            let norm = normalize_soft(&soft, w, 0, 0, w, h, tw, th);
             let top = (metrics.ymin + metrics.height as i32) as f32;
             let bottom = metrics.ymin as f32;
             let top_ratio = top / size;

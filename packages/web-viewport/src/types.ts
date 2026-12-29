@@ -168,6 +168,8 @@ export interface PortalState {
   link: SemanticLink;
   rect: { x: number; y: number; w: number; h: number };
   zoom: number;
+  panX?: number;
+  panY?: number;
   open: boolean;
   targetPage: number;
 }

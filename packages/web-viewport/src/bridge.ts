@@ -7,6 +7,14 @@ export interface BridgeOptions {
   mode?: 'local' | 'lineagefs';
 }
 
+export type BridgeStatusState = 'connecting' | 'open' | 'reconnecting' | 'closed' | 'error';
+
+export interface BridgeStatus {
+  state: BridgeStatusState;
+  attempt?: number;
+  detail?: string;
+}
+
 export interface BridgeHandlers {
   openDocument: (bytes: Uint8Array, name: string) => Promise<void>;
   inspect: () => { summary: unknown; blocks: unknown; links: unknown; uri: string };
@@ -15,6 +23,12 @@ export interface BridgeHandlers {
   onLineageFile?: (info: LineageFileInfo) => void;
   onLineageSaved?: (result: LineagePatchResult) => void;
   onLineageFileChanged?: (paths: string[]) => void;
+  onBridgeStatus?: (status: BridgeStatus) => void;
+}
+
+export interface BridgeConnection {
+  close: () => void;
+  reconnect: () => void;
 }
 
 export interface LineageFileInfo {
@@ -104,74 +118,139 @@ function resolveWsUrl(options: BridgeOptions): string | null {
   return `ws://${options.host}:${options.port}/`;
 }
 
-export function startBridge(options: BridgeOptions, handlers: BridgeHandlers): WebSocket | null {
+export function startBridge(options: BridgeOptions, handlers: BridgeHandlers): BridgeConnection | null {
   let url = resolveWsUrl(options);
   if (!url) return null;
   if (options.token && !url.includes('token=')) {
     url += `${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(options.token)}`;
   }
-  let ws: WebSocket;
-  try {
-    ws = new WebSocket(url);
-  } catch (err) {
-    console.warn('PdfDecomp bridge: failed to create WebSocket', err);
-    return null;
-  }
+  let ws: WebSocket | null = null;
+  let closed = false;
+  let attempts = 0;
+  let timer: number | null = null;
+  let generation = 0;
+
   const send = (payload: unknown) => {
-    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
   };
-  ws.addEventListener('open', () => {
-    send({ type: 'hello', token: options.token, ...handlers.inspect() });
-  });
-  ws.addEventListener('message', (ev) => {
-    let msg: Record<string, unknown>;
+
+  const scheduleReconnect = () => {
+    if (closed) return;
+    attempts += 1;
+    const delay = Math.min(8000, 500 * 2 ** Math.min(attempts - 1, 4));
+    handlers.onBridgeStatus?.({ state: 'reconnecting', attempt: attempts, detail: `retry in ${delay}ms` });
+    timer = window.setTimeout(() => {
+      timer = null;
+      connect();
+    }, delay);
+  };
+
+  const connect = () => {
+    if (closed) return;
+    const gen = ++generation;
+    handlers.onBridgeStatus?.({ state: attempts > 0 ? 'reconnecting' : 'connecting', attempt: attempts || undefined });
     try {
-      msg = JSON.parse(String(ev.data)) as Record<string, unknown>;
-    } catch {
+      ws = new WebSocket(url);
+    } catch (err) {
+      console.warn('PdfDecomp bridge: failed to create WebSocket', err);
+      handlers.onBridgeStatus?.({ state: 'error', detail: String(err) });
+      scheduleReconnect();
       return;
     }
-    const type = String(msg.type || '');
-    const id = msg.id;
-    if (type === 'ping') {
-      send({ type: 'pong', id });
-      return;
-    }
-    if (type === 'open') {
-      const name = String(msg.name || 'document.pdf');
-      const bytes = base64ToBytes(String(msg.bytes_base64 || ''));
-      void handlers.openDocument(bytes, name).then(
-        () => send({ type: 'open_result', id, ok: true, ...handlers.inspect() }),
-        (err) => send({ type: 'open_result', id, ok: false, error: String(err) }),
-      );
-      return;
-    }
-    if (type === 'inspect') {
-      send({ type: 'inspect_result', id, ...handlers.inspect() });
-      return;
-    }
-    if (type === 'save') {
+    ws.addEventListener('open', () => {
+      if (gen !== generation) return;
+      attempts = 0;
+      handlers.onBridgeStatus?.({ state: 'open' });
+      send({ type: 'hello', token: options.token, ...handlers.inspect() });
+    });
+    ws.addEventListener('message', (ev) => {
+      if (gen !== generation) return;
+      let msg: Record<string, unknown>;
       try {
-        const out = handlers.save();
-        send({ type: 'save_result', id, ok: true, name: out.name, bytes_base64: bytesToBase64(out.bytes) });
-      } catch (err) {
-        send({ type: 'save_result', id, ok: false, error: String(err) });
+        msg = JSON.parse(String(ev.data)) as Record<string, unknown>;
+      } catch {
+        return;
       }
-      return;
-    }
-    if (type === 'replace') {
-      const blockId = Number(msg.block_id);
-      const text = String(msg.new_text || '');
-      const allowShift = Boolean(msg.allow_overflow_shift);
-      void handlers.replace(blockId, text, allowShift).then(
-        (outcome) => send({ type: 'replace_result', id, ok: true, outcome, ...handlers.inspect() }),
-        (err) => send({ type: 'replace_result', id, ok: false, error: String(err) }),
-      );
-    }
-  });
-  ws.addEventListener('error', () => {
-    console.warn('PdfDecomp bridge: connection error');
-  });
-  return ws;
+      const type = String(msg.type || '');
+      const id = msg.id;
+      if (type === 'ping') {
+        send({ type: 'pong', id });
+        return;
+      }
+      if (type === 'open') {
+        const name = String(msg.name || 'document.pdf');
+        const bytes = base64ToBytes(String(msg.bytes_base64 || ''));
+        void handlers.openDocument(bytes, name).then(
+          () => send({ type: 'open_result', id, ok: true, ...handlers.inspect() }),
+          (err) => send({ type: 'open_result', id, ok: false, error: String(err) }),
+        );
+        return;
+      }
+      if (type === 'inspect') {
+        send({ type: 'inspect_result', id, ...handlers.inspect() });
+        return;
+      }
+      if (type === 'save') {
+        try {
+          const out = handlers.save();
+          send({ type: 'save_result', id, ok: true, name: out.name, bytes_base64: bytesToBase64(out.bytes) });
+        } catch (err) {
+          send({ type: 'save_result', id, ok: false, error: String(err) });
+        }
+        return;
+      }
+      if (type === 'replace') {
+        const blockId = Number(msg.block_id);
+        const text = String(msg.new_text || '');
+        const allowShift = Boolean(msg.allow_overflow_shift);
+        void handlers.replace(blockId, text, allowShift).then(
+          (outcome) => send({ type: 'replace_result', id, ok: true, outcome, ...handlers.inspect() }),
+          (err) => send({ type: 'replace_result', id, ok: false, error: String(err) }),
+        );
+      }
+    });
+    ws.addEventListener('error', () => {
+      if (gen !== generation) return;
+      console.warn('PdfDecomp bridge: connection error');
+      handlers.onBridgeStatus?.({ state: 'error', detail: 'connection error' });
+    });
+    ws.addEventListener('close', () => {
+      if (gen !== generation) return;
+      ws = null;
+      if (closed) {
+        handlers.onBridgeStatus?.({ state: 'closed' });
+        return;
+      }
+      scheduleReconnect();
+    });
+  };
+
+  connect();
+  return {
+    close: () => {
+      closed = true;
+      generation += 1;
+      if (timer != null) window.clearTimeout(timer);
+      timer = null;
+      ws?.close();
+      ws = null;
+      handlers.onBridgeStatus?.({ state: 'closed' });
+    },
+    reconnect: () => {
+      if (closed) return;
+      generation += 1;
+      if (timer != null) window.clearTimeout(timer);
+      timer = null;
+      attempts = 0;
+      try {
+        ws?.close();
+      } catch {
+        // ignore
+      }
+      ws = null;
+      connect();
+    },
+  };
 }
 
 /**
@@ -183,7 +262,7 @@ export function startBridge(options: BridgeOptions, handlers: BridgeHandlers): W
  * in-place patch.
  */
 export class LineageFsBridge {
-  private ws: WebSocket;
+  private ws: WebSocket | null = null;
   private nextId = 1;
   private pending: Array<{ expected: string; resolve: (v: Record<string, unknown>) => void; reject: (e: Error) => void }> = [];
   private authed = false;
@@ -191,24 +270,94 @@ export class LineageFsBridge {
   private fileInfo: LineageFileInfo | null = null;
   private handlers: BridgeHandlers;
   private options: BridgeOptions;
+  private url: string;
+  private closedByUser = false;
+  private opened = false;
+  private attempts = 0;
+  private timer: number | null = null;
+  private generation = 0;
 
   constructor(options: BridgeOptions, handlers: BridgeHandlers) {
     this.options = options;
     this.handlers = handlers;
     const url = resolveWsUrl(options);
     if (!url) throw new Error('missing bridge WebSocket URL');
-    this.ws = new WebSocket(url);
-    this.ws.addEventListener('open', () => {
-      this.ws.send(JSON.stringify({ type: 'auth', token: options.token }));
+    this.url = url;
+    this.connect();
+  }
+
+  private connect(): void {
+    if (this.closedByUser) return;
+    const gen = ++this.generation;
+    this.authed = false;
+    this.handlers.onBridgeStatus?.({
+      state: this.attempts > 0 ? 'reconnecting' : 'connecting',
+      attempt: this.attempts || undefined,
     });
-    this.ws.addEventListener('message', (ev) => this.onMessage(ev));
-    this.ws.addEventListener('error', () => {
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(this.url);
+    } catch (err) {
+      this.handlers.onBridgeStatus?.({ state: 'error', detail: String(err) });
+      this.scheduleReconnect();
+      return;
+    }
+    this.ws = ws;
+    ws.addEventListener('open', () => {
+      if (gen !== this.generation) return;
+      ws.send(JSON.stringify({ type: 'auth', token: this.options.token }));
+    });
+    ws.addEventListener('message', (ev) => {
+      if (gen !== this.generation) return;
+      this.onMessage(ev);
+    });
+    ws.addEventListener('error', () => {
+      if (gen !== this.generation) return;
       console.warn('PdfDecomp LineageFS bridge: connection error');
+      this.handlers.onBridgeStatus?.({ state: 'error', detail: 'connection error' });
       this.rejectAll(new Error('bridge connection error'));
     });
-    this.ws.addEventListener('close', () => {
+    ws.addEventListener('close', () => {
+      if (gen !== this.generation) return;
+      this.ws = null;
+      this.authed = false;
       this.rejectAll(new Error('bridge connection closed'));
+      if (this.closedByUser) {
+        this.handlers.onBridgeStatus?.({ state: 'closed' });
+        return;
+      }
+      this.scheduleReconnect();
     });
+  }
+
+  private scheduleReconnect(): void {
+    if (this.closedByUser) return;
+    this.attempts += 1;
+    const delay = Math.min(8000, 500 * 2 ** Math.min(this.attempts - 1, 4));
+    this.handlers.onBridgeStatus?.({
+      state: 'reconnecting',
+      attempt: this.attempts,
+      detail: `retry in ${delay}ms`,
+    });
+    this.timer = window.setTimeout(() => {
+      this.timer = null;
+      this.connect();
+    }, delay);
+  }
+
+  reconnect(): void {
+    if (this.closedByUser) return;
+    this.generation += 1;
+    if (this.timer != null) window.clearTimeout(this.timer);
+    this.timer = null;
+    this.attempts = 0;
+    try {
+      this.ws?.close();
+    } catch {
+      // ignore
+    }
+    this.ws = null;
+    this.connect();
   }
 
   get info(): LineageFileInfo | null {
@@ -230,8 +379,13 @@ export class LineageFsBridge {
     const type = String(msg.type || '');
     if (type === 'auth_ok') {
       this.authed = true;
+      this.attempts = 0;
+      this.handlers.onBridgeStatus?.({ state: 'open' });
       for (const waiter of this.authWaiters.splice(0)) waiter.resolve();
-      if (this.options.uri) void this.openUri(this.options.uri).catch((err) => console.warn('LineageFS open failed', err));
+      if (this.options.uri && !this.opened) {
+        this.opened = true;
+        void this.openUri(this.options.uri).catch((err) => console.warn('LineageFS open failed', err));
+      }
       return;
     }
     if (type === 'error') {
@@ -303,6 +457,11 @@ export class LineageFsBridge {
         if (idx >= 0) this.pending.splice(idx, 1);
         reject(new Error(`LineageFS bridge request timeout: ${String(payload.type)}`));
       }, timeoutMs);
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+        window.clearTimeout(timer);
+        reject(new Error('LineageFS bridge is not connected'));
+        return;
+      }
       this.pending.push(entry);
       this.ws.send(JSON.stringify({ ...payload, id }));
     });
@@ -380,7 +539,17 @@ export class LineageFsBridge {
   }
 
   close(): void {
-    this.ws.close();
+    this.closedByUser = true;
+    this.generation += 1;
+    if (this.timer != null) window.clearTimeout(this.timer);
+    this.timer = null;
+    try {
+      this.ws?.close();
+    } catch {
+      // ignore
+    }
+    this.ws = null;
+    this.handlers.onBridgeStatus?.({ state: 'closed' });
   }
 }
 

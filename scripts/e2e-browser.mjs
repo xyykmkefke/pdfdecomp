@@ -73,6 +73,19 @@ class CDP {
     fs.writeFileSync(file, Buffer.from(res.data, 'base64'));
     return file;
   }
+  async mouseWheel(x, y, deltaY) {
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY });
+  }
+  async mouseDrag(x0, y0, x1, y1, steps = 6) {
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x0, y: y0 });
+    await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x0, y: y0, button: 'left', clickCount: 1 });
+    for (let i = 1; i <= steps; i++) {
+      const x = x0 + ((x1 - x0) * i) / steps;
+      const y = y0 + ((y1 - y0) * i) / steps;
+      await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'left', buttons: 1 });
+    }
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x1, y: y1, button: 'left', clickCount: 1 });
+  }
   async mouseClick(x, y, clickCount = 1) {
     await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     for (let i = 1; i <= clickCount; i++) {
@@ -198,6 +211,41 @@ try {
   );
   check('semantic portal opens', !!portal, JSON.stringify(portal));
   await cdp.screenshot('04-portal.png');
+
+  const portalA11y = await cdp.eval(`(() => {
+    const el = document.querySelector('.portal-label');
+    return el ? { role: el.getAttribute('role'), aria: el.getAttribute('aria-label'), tabIndex: el.tabIndex } : null;
+  })()`);
+  check('portal ARIA label', portalA11y?.role === 'dialog' && !!portalA11y?.aria && portalA11y?.tabIndex === 0, JSON.stringify(portalA11y));
+
+  const portalPoint = await cdp.eval(`(() => {
+    const d = window.__pdfdecomp;
+    const p = d.renderer.getPortal();
+    const r = d.renderer.canvas.getBoundingClientRect();
+    return { x: r.left + p.rect.x + p.rect.w / 2, y: r.top + p.rect.y + p.rect.h / 2 };
+  })()`);
+  await cdp.mouseWheel(portalPoint.x, portalPoint.y, -240);
+  const zoomed = await waitFor(
+    () => cdp.eval(`(() => { const p = window.__pdfdecomp.renderer.getPortal(); return p && p.zoom > 1.01 ? p.zoom : 0; })()`),
+    'portal zoom',
+  );
+  check('portal wheel zoom', zoomed > 1.01, `zoom=${zoomed}`);
+
+  await cdp.mouseDrag(portalPoint.x, portalPoint.y, portalPoint.x + 40, portalPoint.y + 24);
+  const panned = await waitFor(
+    () => cdp.eval(`(() => { const p = window.__pdfdecomp.renderer.getPortal(); return p && (Math.abs(p.panX || 0) > 0.01 || Math.abs(p.panY || 0) > 0.01) ? { panX: p.panX, panY: p.panY } : null; })()`),
+    'portal pan',
+  );
+  check('portal drag pan', !!panned, JSON.stringify(panned));
+
+  const multi = await cdp.eval(`(() => {
+    const d = window.__pdfdecomp;
+    const links = d.state().links;
+    if (links.length > 1) d.renderer.openPortal(links[1]);
+    return d.renderer.getPortals().length;
+  })()`);
+  check('multiple portals coexist', multi >= 2, `count=${multi}`);
+
   await cdp.keyChord(0, 'Escape', 'Escape', 27);
   const portalClosed = await waitFor(
     () => cdp.eval(`window.__pdfdecomp.renderer.getPortal() === null`),

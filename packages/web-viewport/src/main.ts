@@ -3,6 +3,8 @@ import {
   parsePdfDecompUri,
   startBridge,
   startLineageFsBridge,
+  type BridgeConnection,
+  type BridgeStatus,
   type LineageFileInfo,
   type LineageFsBridge,
 } from './bridge';
@@ -76,9 +78,10 @@ let blocks: BlockSummary[] = [];
 let links: SemanticLink[] = [];
 let fileName = 'document.pdf';
 let sourceBytes: Uint8Array | null = null;
-let bridge: WebSocket | null = null;
+let bridge: BridgeConnection | null = null;
 let lineageBridge: LineageFsBridge | null = null;
 let lineageInfo: LineageFileInfo | null = null;
+let bridgeStatus: BridgeStatus | null = null;
 let fileHandle: FileSystemFileHandle | null = null;
 let lastPatch: PatchOutcome | null = null;
 let toastTimer = 0;
@@ -144,6 +147,24 @@ function promptText(title: string, initial: string): Promise<string | null> {
       input.select();
     });
   });
+}
+
+function handleBridgeStatus(status: BridgeStatus): void {
+  bridgeStatus = status;
+  if (status.state === 'reconnecting') {
+    toast(`桥接重连中（第 ${status.attempt ?? 1} 次）…`, 1800);
+  } else if (status.state === 'open') {
+    toast('桥接已连接');
+  } else if (status.state === 'error') {
+    toast(`桥接错误：${status.detail || '连接失败'}`, 3000);
+  } else if (status.state === 'closed') {
+    toast('桥接已断开');
+  }
+}
+
+function reconnectBridge(): void {
+  lineageBridge?.reconnect();
+  bridge?.reconnect();
 }
 
 function toast(text: string, duration = 2600): void {
@@ -643,6 +664,7 @@ async function openPdfDecompUri(uriString: string): Promise<boolean> {
       onLineageSaved: (result) => {
         toast(`LineageFS 已保存 · ${result.new_path.split(/[\\/]/).pop()} · ${result.bytes} B`);
       },
+      onBridgeStatus: handleBridgeStatus,
     },
   );
   return true;
@@ -706,34 +728,72 @@ async function bootstrap(): Promise<void> {
   (window as unknown as { __pdfdecomp?: unknown }).__pdfdecomp = {
     renderer,
     editor,
-    state: () => ({ summary, pages, blocks, links, lastPatch, layoutDetections, layoutStatus, layoutOverlayVisible, lineageInfo }),
+    state: () => ({ summary, pages, blocks, links, lastPatch, layoutDetections, layoutStatus, layoutOverlayVisible, lineageInfo, bridgeStatus }),
     uri: (blockId?: number | null) => (summary ? documentUri(summary.doc_id, blockId) : null),
     lineageUri: () => lineageInfo?.uri ?? null,
     openUri: (uri: string) => openPdfDecompUri(uri),
     openPdfBytes,
     savePdf,
     saveLineage,
+    reconnectBridge,
     detectLayout: runOnnxLayout,
     toggleLayoutOverlay,
     wasm,
   };
 
-  const chromeApi = (window as unknown as { chrome?: { storage?: { sync?: { get: (defaults: Record<string, string>, cb: (items: Record<string, string>) => void) => void } } } }).chrome;
-  if (chromeApi?.storage?.sync) {
-    chromeApi.storage.sync.get({ layoutModel: '' }, (items) => {
-      if (items.layoutModel && !new URLSearchParams(window.location.search).get('layoutModel')) {
-        (window as unknown as { __PDFDECOMP_LAYOUT_MODEL__?: string }).__PDFDECOMP_LAYOUT_MODEL__ = items.layoutModel;
-      }
-    });
+  const tauriDeepLink = (window as unknown as {
+    __TAURI__?: {
+      deepLink?: {
+        getCurrent?: () => Promise<string[] | null>;
+        onOpenUrl?: (cb: (urls: string[]) => void) => Promise<unknown>;
+      };
+    };
+  }).__TAURI__?.deepLink;
+  if (tauriDeepLink?.getCurrent) {
+    void tauriDeepLink
+      .getCurrent()
+      .then((urls) => {
+        for (const url of urls || []) void openPdfDecompUri(url);
+      })
+      .catch((err) => console.warn('deep-link getCurrent failed', err));
+    void tauriDeepLink
+      .onOpenUrl?.((urls) => {
+        for (const url of urls || []) void openPdfDecompUri(url);
+      })
+      .catch((err) => console.warn('deep-link onOpenUrl failed', err));
   }
+
+  const chromeStorage = (window as unknown as {
+    chrome?: {
+      storage?: {
+        sync?: { get: (defaults: Record<string, string>, cb: (items: Record<string, string>) => void) => void };
+        local?: { get: (defaults: Record<string, string>, cb: (items: Record<string, string>) => void) => void };
+      };
+    };
+  }).chrome?.storage;
+  const storageGet = (area: 'sync' | 'local', defaults: Record<string, string>) =>
+    new Promise<Record<string, string>>((resolve) => {
+      const store = chromeStorage?.[area];
+      if (!store) {
+        resolve(defaults);
+        return;
+      }
+      store.get(defaults, (items) => resolve(items || defaults));
+    });
+  const storedSync = await storageGet('sync', { layoutModel: '', bridgeUrl: '', bridgeUri: '' });
+  const storedLocal = await storageGet('local', { bridgeToken: '' });
   const bridgeParams = new URLSearchParams(window.location.search);
+  if (storedSync.layoutModel && !bridgeParams.get('layoutModel')) {
+    (window as unknown as { __PDFDECOMP_LAYOUT_MODEL__?: string }).__PDFDECOMP_LAYOUT_MODEL__ = storedSync.layoutModel;
+  }
   if (window.location.protocol === 'pdfdecomp:') {
     void openPdfDecompUri(window.location.href);
   }
-  const bridgeParam = bridgeParams.get('bridge');
+  const bridgeParam = bridgeParams.get('bridge') || storedSync.bridgeUrl || '';
   const bridgePort = bridgeParams.get('bridgePort');
-  const bridgeToken = bridgeParams.get('token') || bridgeParams.get('bridgeToken') || '';
-  const bridgeUri = bridgeParams.get('uri') || '';
+  const bridgeToken =
+    bridgeParams.get('token') || bridgeParams.get('bridgeToken') || storedLocal.bridgeToken || '';
+  const bridgeUri = bridgeParams.get('uri') || storedSync.bridgeUri || '';
   const bridgeHandlers = {
     openDocument: async (bytes: Uint8Array, name: string) => {
       const ok = await openPdfBytes(bytes, name);
@@ -766,11 +826,9 @@ async function bootstrap(): Promise<void> {
     onLineageSaved: (result: { new_path: string; bytes: number }) => {
       toast(`LineageFS 已保存 · ${result.new_path.split(/[\\/]/).pop()} · ${result.bytes} B`);
     },
+    onBridgeStatus: handleBridgeStatus,
   };
-  const isLineage = Boolean(
-    bridgeUri ||
-      (bridgeParam && (bridgeParam.startsWith('ws://') || bridgeParam.startsWith('wss://') || bridgeParam.endsWith('/bridge'))),
-  );
+  const isLineage = Boolean(bridgeUri || bridgeParam.startsWith('pdfdecomp://'));
   if (isLineage) {
     let wsUrl = bridgeParam || '';
     if (wsUrl && !wsUrl.startsWith('ws://') && !wsUrl.startsWith('wss://')) {
@@ -789,11 +847,15 @@ async function bootstrap(): Promise<void> {
       lineageBridge = startLineageFsBridge({ wsUrl, token: bridgeToken, uri: uri || undefined }, bridgeHandlers);
     }
   } else if (bridgeParam || bridgePort) {
-    const [host, portText] = bridgeParam ? bridgeParam.split(':') : ['127.0.0.1', bridgePort || ''];
-    bridge = startBridge(
-      { host: host || '127.0.0.1', port: Number(portText), token: bridgeToken },
-      bridgeHandlers,
-    );
+    if (bridgeParam.startsWith('ws://') || bridgeParam.startsWith('wss://')) {
+      bridge = startBridge({ wsUrl: bridgeParam, token: bridgeToken }, bridgeHandlers);
+    } else {
+      const [host, portText] = bridgeParam ? bridgeParam.split(':') : ['127.0.0.1', bridgePort || ''];
+      bridge = startBridge(
+        { host: host || '127.0.0.1', port: Number(portText), token: bridgeToken },
+        bridgeHandlers,
+      );
+    }
   }
 
   btnOpen.addEventListener('click', () => void openWithPicker());

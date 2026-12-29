@@ -1175,3 +1175,66 @@ fn most_common<T: Eq + std::hash::Hash + Clone>(values: impl IntoIterator<Item =
     }
     counts.into_iter().max_by_key(|(_, c)| *c).map(|(v, _)| v)
 }
+
+#[cfg(test)]
+mod table_tests {
+    use super::*;
+    use crate::ir::{VectorPath, VectorSegment};
+
+    fn path(segments: Vec<VectorSegment>) -> VectorPath {
+        VectorPath {
+            id: 0,
+            bbox: PdfRect::new(0.0, 0.0, 400.0, 500.0),
+            segments,
+            stroke_width: 1.0,
+            color_rgba: [0, 0, 0, 255],
+            is_stroke: true,
+        }
+    }
+
+    fn grid_paths(missing_vertical: bool) -> Vec<VectorPath> {
+        let mut segs = vec![
+            VectorSegment::MoveTo { x: 100.0, y: 100.0 },
+            VectorSegment::LineTo { x: 300.0, y: 100.0 },
+            VectorSegment::LineTo { x: 300.0, y: 400.0 },
+            VectorSegment::LineTo { x: 100.0, y: 400.0 },
+            VectorSegment::LineTo { x: 100.0, y: 100.0 },
+            VectorSegment::MoveTo { x: 100.0, y: 200.0 },
+            VectorSegment::LineTo { x: 300.0, y: 200.0 },
+            VectorSegment::MoveTo { x: 100.0, y: 300.0 },
+            VectorSegment::LineTo { x: 300.0, y: 300.0 },
+            VectorSegment::MoveTo { x: 200.0, y: 200.0 },
+            VectorSegment::LineTo { x: 200.0, y: 400.0 },
+        ];
+        if !missing_vertical {
+            segs.push(VectorSegment::MoveTo { x: 200.0, y: 100.0 });
+            segs.push(VectorSegment::LineTo { x: 200.0, y: 200.0 });
+        }
+        vec![path(segs)]
+    }
+
+    #[test]
+    fn detects_grid_with_merged_cell() {
+        let media = PdfRect::new(0.0, 0.0, 612.0, 792.0);
+        let tables = detect_tables(&grid_paths(true), &media);
+        assert_eq!(tables.len(), 1);
+        assert_eq!(tables[0].xs.len(), 3);
+        assert_eq!(tables[0].ys.len(), 4);
+        assert!(tables[0].bbox.width() > 190.0 && tables[0].bbox.height() > 290.0);
+    }
+
+    #[test]
+    fn ignores_borderless_and_tiny_tables() {
+        let media = PdfRect::new(0.0, 0.0, 612.0, 792.0);
+        assert!(detect_tables(&[], &media).is_empty());
+        let single_line = vec![path(vec![
+            VectorSegment::MoveTo { x: 10.0, y: 10.0 },
+            VectorSegment::LineTo { x: 200.0, y: 10.0 },
+        ])];
+        assert!(detect_tables(&single_line, &media).is_empty());
+        let tiny = vec![path(vec![
+            VectorSegment::Rect { x: 10.0, y: 10.0, w: 20.0, h: 20.0 },
+        ])];
+        assert!(detect_tables(&tiny, &media).is_empty());
+    }
+}

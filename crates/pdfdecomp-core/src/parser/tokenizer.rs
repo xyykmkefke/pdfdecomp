@@ -593,9 +593,10 @@ mod tests {
     #[test]
     fn random_bytes_do_not_panic() {
         let mut state = 0x1234_5678u32;
-        for _ in 0..200 {
-            let mut data = Vec::with_capacity(64);
-            for _ in 0..64 {
+        for i in 0..1000 {
+            let len = 16 + (i % 113);
+            let mut data = Vec::with_capacity(len);
+            for _ in 0..len {
                 state = state.wrapping_mul(1664525).wrapping_add(1013904223);
                 data.push((state >> 24) as u8);
             }
@@ -604,6 +605,14 @@ mod tests {
         let _ = tokenize_content(b"BT (unterminated");
         let _ = tokenize_content(b"<zz> Tj");
         let _ = tokenize_content(b"[[[ (nested) ]]] TJ");
+    }
+
+    #[test]
+    fn deep_nesting_is_rejected_without_stack_overflow() {
+        let deep_array = format!("{}1{}", "[".repeat(300), "]".repeat(300));
+        assert!(tokenize_content(deep_array.as_bytes()).is_err());
+        let deep_dict = format!("{}1{}", "<<".repeat(300), ">>".repeat(300));
+        assert!(tokenize_content(deep_dict.as_bytes()).is_err());
     }
 
     #[test]

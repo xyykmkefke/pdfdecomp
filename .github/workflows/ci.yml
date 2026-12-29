@@ -29,10 +29,11 @@ jobs:
         run: cargo build --release -p pdfdecomp-mcp
       - name: 31-fixture regression and performance gates
         run: python scripts/regression.py
-      - name: Bridge protocol and multi-edit tests
+      - name: Bridge protocol, ONNX decode and multi-edit tests
         run: |
           python scripts/test_bridge.py
           python scripts/test_lineagefs_bridge.py
+          python scripts/test_layout_onnx.py
           python scripts/test_multi_edit.py
       - name: Optional real PDF regression
         if: ${{ hashFiles('tests/real_pdfs/*.pdf') != '' }}
@@ -51,8 +52,8 @@ jobs:
       - name: Build WASM package
         run: |
           cargo install wasm-bindgen-cli --version 0.2.131 --locked
-          cargo build -p pdfdecomp-wasm --target wasm32-unknown-unknown --release
-          wasm-bindgen target/wasm32-unknown-unknown/release/pdfdecomp_wasm.wasm \
+          cargo build -p pdfdecomp-wasm --target wasm32-unknown-unknown --profile wasm-release
+          wasm-bindgen target/wasm32-unknown-unknown/wasm-release/pdfdecomp_wasm.wasm \
             --out-dir packages/web-viewport/src/wasm/pkg \
             --target web --out-name pdfdecomp_wasm
       - name: Build web viewport

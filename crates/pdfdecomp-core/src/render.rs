@@ -55,7 +55,7 @@ impl PageRenderer {
             .pdf
             .pages()
             .get(page_index)
-            .ok_or_else(|| PdfDecompError::PageNotFound(page_index as u32))?;
+            .ok_or(PdfDecompError::PageNotFound(page_index as u32))?;
         let render_settings = RenderSettings::default();
         let pixmap_settings = PixmapSettings {
             x_scale: scale,

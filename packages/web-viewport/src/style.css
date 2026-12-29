@@ -197,8 +197,13 @@ body {
   border: 1px solid var(--line);
   color: var(--ink);
   font-size: 11px;
-  pointer-events: none;
+  pointer-events: auto;
   user-select: none;
+}
+
+.portal-label:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .toast {
