@@ -4,7 +4,7 @@
 
 ### Third-round hardening and performance
 - Performance: removed redundant glyph/line/page/region clones in layout and patcher; `detect_columns`/`group_lines_into_blocks` now move lines instead of cloning; `ParsedFont::fontdue` is parsed lazily; edit path reuses one `ttf_parser::Face` instead of parsing per character and borrows font metadata instead of cloning it.
-- Measured 50-page benchmark: parse avg 204.5 ms → 153.2 ms standalone (179.3 ms in `regression.py`), edit avg 11.0 ms → 3.3–3.6 ms; layout phase 176 ms → 59 ms; edit path 21 ms → 3.6 ms.
+- Measured 50-page benchmark: parse avg 204.5 ms → 153–184 ms standalone (final 183.9 ms; 179–181 ms in `regression.py`/`verify.sh`), edit avg 11.0 ms → 3.3–3.6 ms; layout phase 176 ms → 59 ms; edit path 21 ms → 3.6 ms.
 - Clippy: project crates (`core`, `gpu`, `wasm`, `mcp`) report 0 warnings; only vendored `allsorts` retains 122 warnings. `cargo fmt --check` baseline recorded (167 diffs / 25 files), no bulk formatting.
 - E2E scripts: `scripts/e2e-onnx.mjs` (5/5, 23 boxes/overlay/PNG), `scripts/e2e-single.mjs` (4/4, `file://` + state export), `scripts/e2e-extension.mjs` (7/7, redirect/DNR toggle/bridge config), `scripts/e2e-bridge.mjs` (4/4, reconnect).
 - Regression: `scripts/test_ocr_accuracy.py` (scan_01 99.13%, scan_04/05 98.25%, 343 boxes), `scripts/verify.sh` updated, CI runs OCR accuracy.
