@@ -20,7 +20,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y qpdf
           python -m pip install --upgrade pip
-          pip install pymupdf numpy pillow
+          pip install pymupdf numpy pillow websockets
       - name: Core and GPU unit tests
         run: |
           cargo test -p pdfdecomp-core --release --lib
