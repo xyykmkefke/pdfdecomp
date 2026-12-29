@@ -177,11 +177,9 @@ def main() -> int:
         report["checks"]["desktop_shortcut_target"] = desktop_lnk.is_file() and same_path(shortcut_target(desktop_lnk), exe_path)
         report["checks"]["start_menu_shortcut_target"] = start_lnk.is_file() and same_path(shortcut_target(start_lnk), exe_path)
 
-        protocol_ok = key_exists(PROTOCOL_COMMAND_KEY) and same_path(
-            reg_default(PROTOCOL_COMMAND_KEY).split('"')[1] if reg_default(PROTOCOL_COMMAND_KEY).startswith('"') else "",
-            exe_path,
-        )
-        report["checks"]["protocol_command"] = protocol_ok
+        protocol_command = reg_default(PROTOCOL_COMMAND_KEY) if key_exists(PROTOCOL_COMMAND_KEY) else ""
+        protocol_exe = protocol_command.split('"')[1] if protocol_command.startswith('"') and '"' in protocol_command[1:] else ""
+        report["checks"]["protocol_command"] = same_path(protocol_exe, exe_path)
         report["checks"]["uninstall_key"] = key_exists(UNINSTALL_KEY)
         if key_exists(UNINSTALL_KEY):
             report["checks"]["uninstall_display_name"] = reg_value(UNINSTALL_KEY, "DisplayName") == APP_NAME
@@ -208,7 +206,15 @@ def main() -> int:
 
         result = run([str(uninstaller), "/S"], timeout=180)
         report["checks"]["uninstaller_exit_zero"] = result.returncode == 0
-        report["checks"]["install_dir_removed"] = wait_until(lambda: not install_dir.exists(), timeout=120)
+        wait_until(
+            lambda: not install_dir.exists()
+            and not desktop_lnk.exists()
+            and not start_lnk.exists()
+            and not key_exists(UNINSTALL_KEY)
+            and not key_exists(PROTOCOL_KEY),
+            timeout=120,
+        )
+        report["checks"]["install_dir_removed"] = not install_dir.exists()
         report["checks"]["desktop_shortcut_removed"] = not desktop_lnk.exists()
         report["checks"]["start_menu_shortcut_removed"] = not start_lnk.exists()
         report["checks"]["uninstall_key_removed"] = not key_exists(UNINSTALL_KEY)
@@ -225,7 +231,10 @@ def main() -> int:
             stop_process(launched_pid)
         if installed and uninstaller.is_file():
             run([str(uninstaller), "/S"], timeout=180)
-            wait_until(lambda: not install_dir.exists(), timeout=60)
+            wait_until(
+                lambda: not install_dir.exists() and not desktop_lnk.exists() and not start_lnk.exists() and not key_exists(UNINSTALL_KEY),
+                timeout=90,
+            )
         if had_protocol and backup_ok and protocol_backup.is_file() and not key_exists(PROTOCOL_KEY):
             run(["reg", "import", str(protocol_backup)], timeout=30)
         for child in temp_dir.glob("*"):
