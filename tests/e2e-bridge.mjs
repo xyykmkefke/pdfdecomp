@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Bridge reconnect E2E: open -> kill server -> reconnecting -> restart -> open.
 // Requires preview server and Edge CDP endpoint.
-// Usage: node scripts/e2e-bridge.mjs [cdpPort] [baseUrl] [bridgePort]
+// Usage: node tests/e2e-bridge.mjs [cdpPort] [baseUrl] [bridgePort]
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 

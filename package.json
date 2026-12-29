@@ -1,0 +1,15 @@
+{
+  "name": "pdfdecomp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PdfDecomp · 活体 PDF 逆向排版引擎：逆向解析、局部流式重排与增量回写",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:web": "node build.mjs --skip-wasm",
+    "build:installer": "node build.mjs --skip-wasm --installer",
+    "test": "bash tests/verify.sh",
+    "verify": "bash tests/verify.sh",
+    "e2e": "node tests/e2e-browser.mjs"
+  }
+}

@@ -28,17 +28,17 @@ jobs:
       - name: Build release CLI and MCP server
         run: cargo build --release -p pdfdecomp-mcp
       - name: 31-fixture regression and performance gates
-        run: python scripts/regression.py
+        run: python tests/regression.py
       - name: Bridge protocol, ONNX decode and multi-edit tests
         run: |
-          python scripts/test_bridge.py
-          python scripts/test_lineagefs_bridge.py
-          python scripts/test_layout_onnx.py
-          python scripts/test_ocr_accuracy.py
-          python scripts/test_multi_edit.py
+          python tests/test_bridge.py
+          python tests/test_lineagefs_bridge.py
+          python tests/test_layout_onnx.py
+          python tests/test_ocr_accuracy.py
+          python tests/test_multi_edit.py
       - name: Optional real PDF regression
         if: ${{ hashFiles('tests/real_pdfs/*.pdf') != '' }}
-        run: python scripts/real_pdf_regression.py
+        run: python tests/real_pdf_regression.py
 
   wasm-and-web:
     runs-on: ubuntu-latest

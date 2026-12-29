@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // End-to-end browser check against a running Edge/Chrome CDP endpoint.
-// Usage: node scripts/e2e-browser.mjs [cdpPort] [urlSubstring]
+// Usage: node tests/e2e-browser.mjs [cdpPort] [urlSubstring]
 import fs from 'node:fs';
 import path from 'node:path';
 

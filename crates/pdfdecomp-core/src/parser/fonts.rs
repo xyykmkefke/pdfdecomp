@@ -73,10 +73,20 @@ pub struct ParsedFont {
     pub base_font: String,
     pub cid_to_gid: Option<Vec<u16>>,
     pub gid_to_cid: BTreeMap<u16, u16>,
-    pub reverse_cmap: BTreeMap<u16, char>,
+    pub reverse_cmap: OnceLock<BTreeMap<u16, char>>,
 }
 
 impl ParsedFont {
+    pub fn reverse_cmap(&self) -> &BTreeMap<u16, char> {
+        self.reverse_cmap.get_or_init(|| {
+            if self.font_bytes.is_empty() {
+                BTreeMap::new()
+            } else {
+                reverse_cmap_from_font(&self.font_bytes)
+            }
+        })
+    }
+
     pub fn fontdue(&self) -> Option<&fontdue::Font> {
         if self.font_bytes.is_empty() {
             return None;
@@ -137,7 +147,7 @@ impl ParsedFont {
                 Some(map) => *map.get(cid as usize).unwrap_or(&0),
                 None => cid,
             };
-            return self.reverse_cmap.get(&gid).map(|c| c.to_string());
+            return self.reverse_cmap().get(&gid).map(|c| c.to_string());
         }
         let b = *code.first()?;
         self.simple_encoding.decode(b).map(|c| c.to_string())
@@ -148,7 +158,7 @@ impl ParsedFont {
             return Some(code.clone());
         }
         if self.is_cid {
-            let gid = self.reverse_cmap.iter().find(|(_, &c)| c == ch).map(|(&g, _)| g)?;
+            let gid = self.reverse_cmap().iter().find(|(_, &c)| c == ch).map(|(&g, _)| g)?;
             if let Some(cid) = self.gid_to_cid.get(&gid) {
                 return Some(cid.to_be_bytes().to_vec());
             }
@@ -302,7 +312,7 @@ pub fn parse_page_fonts(doc: &Document, page_id: ObjectId) -> Result<Vec<ParsedF
                     base_font: base,
                     cid_to_gid: None,
                     gid_to_cid: BTreeMap::new(),
-                    reverse_cmap: BTreeMap::new(),
+                    reverse_cmap: OnceLock::new(),
                 });
             }
         }
@@ -363,11 +373,7 @@ fn parse_font(doc: &Document, resource_name: &str, dict: &Dictionary) -> Result<
 
     let fontdue: OnceLock<Option<fontdue::Font>> = OnceLock::new();
 
-    let reverse_cmap = if !font_bytes.is_empty() {
-        reverse_cmap_from_font(&font_bytes)
-    } else {
-        BTreeMap::new()
-    };
+    let reverse_cmap: OnceLock<BTreeMap<u16, char>> = OnceLock::new();
 
     let to_unicode = dict
         .get(b"ToUnicode")
@@ -506,7 +512,14 @@ fn parse_font(doc: &Document, resource_name: &str, dict: &Dictionary) -> Result<
             }
         }
     } else if to_unicode.is_none() {
-        for (&gid, &ch) in &reverse_cmap {
+        let reverse_cmap = reverse_cmap.get_or_init(|| {
+            if font_bytes.is_empty() {
+                BTreeMap::new()
+            } else {
+                reverse_cmap_from_font(&font_bytes)
+            }
+        });
+        for (&gid, &ch) in reverse_cmap {
             let cid = if cid_to_gid.is_some() {
                 gid_to_cid.get(&gid).copied()
             } else {
@@ -540,7 +553,7 @@ fn parse_font(doc: &Document, resource_name: &str, dict: &Dictionary) -> Result<
     let is_editable = !is_type3
         && match encoding_kind {
             FontEncodingKind::Simple => true,
-            FontEncodingKind::IdentityH => to_unicode.is_some() || !reverse_cmap.is_empty(),
+            FontEncodingKind::IdentityH => to_unicode.is_some() || reverse_cmap.get().map(|m| !m.is_empty()).unwrap_or(false),
             FontEncodingKind::Unknown => false,
         };
 

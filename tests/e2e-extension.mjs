@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Edge extension E2E: PDF redirect, viewer render, options DNR toggle.
-// Usage: node scripts/e2e-extension.mjs [cdpPort] [httpPort] [extensionId]
+// Usage: node tests/e2e-extension.mjs [cdpPort] [httpPort] [extensionId]
 import fs from 'node:fs';
 import path from 'node:path';
 

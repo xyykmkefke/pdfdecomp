@@ -2,6 +2,41 @@
 
 PdfDecomp 把 PDF 当作可执行的「活体文档」：逆向解析内容流为统一文档中间表示（DocumentIR），在 WebGPU 空间视口中直接双击段落进行局部流式重排，并以原生增量更新（incremental update）写回 PDF，未编辑区域保持像素级稳定。
 
+## 目录
+
+- [立项信息](#立项信息)
+- [交付物](#交付物)
+- [架构](#架构)
+- [快速开始](#快速开始)
+- [验证结果](#验证结果)
+- [自打磨记录](#自打磨记录)
+- [已知限制](#已知限制)
+- [目录](#目录)
+
+## 立项信息
+
+| 项目 | 内容 |
+| --- | --- |
+| 项目名 | PdfDecomp · 活体 PDF 逆向排版引擎 |
+| 版本 | v1.0.0 |
+| 仓库位置 | 工作区子目录 `pdfdecomp/` |
+| 状态 | 核心、Web/扩展/桌面/单文件/MCP/桥接/ONNX/OCR 完成，已完成四轮打磨 |
+| 交付形态 | Rust 内核 + WASM + WebGPU 视口 + Edge 扩展 + Tauri 桌面壳 + 单文件 HTML + MCP/CLI |
+| 仓库约定 | 根目录保留源码、构建脚本、测试与文档；工作区报告/截图在仓库外；`release/` 为本地构建产物，不纳入 git |
+
+## 交付物
+
+- `crates/pdfdecomp-core/`：纯 Rust 逆向排版内核（native + wasm32）。
+- `crates/pdfdecomp-wasm/`、`crates/pdfdecomp-gpu/`、`crates/pdfdecomp-mcp/`：WASM 绑定、wgpu 合成器、MCP/CLI。
+- `packages/web-viewport/`：TypeScript + WebGPU 空间视口。
+- `packages/shell-edge-ext/`：Edge Manifest V3 扩展。
+- `packages/shell-desktop/`：Tauri v2 桌面壳与 NSIS 安装包。
+- `packages/html-bundler/`：单文件 HTML 打包器。
+- `build.mjs`：标准构建入口（WASM → Web → 壳资源同步 → 单文件 HTML）。
+- `tests/`：回归、E2E、OCR、桥接、发布 smoke 与 31 份夹具。
+- `scripts/`：夹具生成、回退字体、模型下载、本地桥接服务。
+- `README.md`、`CHANGELOG.md`、`THIRD_PARTY_NOTICES.md`、`.github/workflows/ci.yml`。
+
 ## 架构
 
 ```
@@ -25,25 +60,33 @@ packages/
   shell-desktop/     Tauri v2 桌面壳
   html-bundler/      单文件 HTML 打包器（内联 PDF + WASM + 状态）
 tests/
-  fixtures/          31 份高难度 PDF 样本（含 50 页基准）+ manifest.json
-  real_pdfs/         10 份真实公开 PDF（arXiv / IRS，需本地下载，已 gitignore）
-  regression_out/    回归测试输出与 report.json
-  real_regression_out/ 真实 PDF 回归输出
-  e2e_out/           浏览器端到端截图与 report.json
-scripts/
-  generate_fixtures.py   生成 31 份样本
-  build_fallback_font.py 构建紧凑回退字体
+  verify.sh              一键运行单元测试 + 回归 + 性能门禁
   regression.py          31 样本回归 + 性能门禁
   real_pdf_regression.py 10 份真实 PDF 兼容性回归
+  test_ocr_accuracy.py   扫描页 OCR 准确率门禁
+  test_layout_onnx.py    ONNX 输出解码离线回归
+  test_bridge.py         本地 WebSocket 桥协议测试
+  test_lineagefs_bridge.py LineageFS 桥接测试（只读/隔离写）
+  test_multi_edit.py     多轮增量编辑测试
+  release_smoke.py       发布产物 smoke
+  render_compare.py      hayro vs PyMuPDF 渲染对比
+  measure_memory.py      峰值内存测量
   e2e-browser.mjs        Edge CDP 端到端测试
   e2e-onnx.mjs           ONNX 版面 E2E（23 框/overlay/PNG）
   e2e-single.mjs         单文件 HTML E2E（file:// + 状态导出）
   e2e-extension.mjs      Edge 扩展 E2E（重定向/DNR 开关/bridge 配置）
   e2e-bridge.mjs         桥接断线重连 E2E
-  test_ocr_accuracy.py   扫描页 OCR 准确率门禁
+  fixtures/              31 份高难度 PDF 样本（含 50 页基准）+ manifest.json
+  real_pdfs/             10 份真实公开 PDF（本地下载，已 gitignore）
+  *_out/                 测试输出（已 gitignore）
+scripts/
   bridge_server.py       本地 WebSocket / LineageFS 桥接服务器
-  verify.sh              一键运行单元测试 + 回归 + 性能门禁
-release/                 发布产物（NSIS 安装包、单文件 HTML、SHA256SUMS）
+  generate_fixtures.py   生成 31 份样本
+  build_fallback_font.py 构建紧凑回退字体
+  fetch_doclayout_model.py 下载可选 DocLayout-YOLO 权重
+build.mjs                标准构建入口（WASM → Web → 壳资源 → 单文件 HTML）
+package.json             构建/测试脚本入口
+release/                 本地发布产物（不纳入 git：NSIS、单文件 HTML、SHA256SUMS）
 .github/workflows/ci.yml GitHub Actions CI
 ```
 
@@ -71,7 +114,16 @@ npm run build
 npm run preview   # http://127.0.0.1:4173/?src=sample.pdf
 ```
 
-WASM 重建：
+标准构建（WASM → Web → 扩展/桌面壳资源 → 单文件 HTML）：
+
+```bash
+export PATH="$HOME/.cargo/bin:$PATH"
+node build.mjs              # 完整构建
+node build.mjs --skip-wasm  # 仅重建 Web/壳资源/单文件 HTML
+node build.mjs --skip-wasm --installer  # 追加 NSIS 安装包
+```
+
+WASM 手动重建：
 
 ```bash
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -159,15 +211,15 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 
 ## 验证结果
 
-一键验证：`bash scripts/verify.sh`
+一键验证：`bash tests/verify.sh`
 
 - `cargo test -p pdfdecomp-core --release --lib`：31 passed（含 ONNX 9 项、表格边界 2 项、回退字体 5 项、tokenizer fuzz/嵌套、渲染/管线错误路径）
 - `cargo test -p pdfdecomp-gpu --release`：7 passed（含真实 wgpu headless 合成器测试）
-- `python scripts/regression.py`：31/31 passed（30 份要求样本 + 50 页基准）
+- `python tests/regression.py`：31/31 passed（30 份要求样本 + 50 页基准）
   - 每份文本样本：解析 → 同长度替换 → `qpdf --check` → PyMuPDF 打开/文本提取 → 目标块外像素差为 0
   - 每份扫描样本：OCR 识别 → 行级修补重排 → 修补框外像素差为 0 → 增量替换图像 XObject 并通过 `qpdf --check`
   - 性能门禁（第三轮优化后）：50 页解析平均 127.3ms（独立 bench，10 次）/ 135.5ms（`regression.py`）；编辑平均 2.5ms / 3.22ms（门禁 <250ms / <15ms）；优化前为 204.5ms / 11.0ms，外部 rustc 构建竞争时曾升至 257–355ms。第三轮通过去除非必要 glyph/line/page/region 克隆、复用 ttf_parser Face、惰性 fontdue 解析，将 layout 176→59ms、edit 21→3.6ms
-- `python scripts/real_pdf_regression.py`：10/10 passed（6 篇 arXiv 论文 + IRS 1040/W-4/W-9/Pub 15）
+- `python tests/real_pdf_regression.py`：10/10 passed（6 篇 arXiv 论文 + IRS 1040/W-4/W-9/Pub 15）
   - 覆盖 2–100 页、双栏/表单/大文件；替换后 `qpdf --check`、PyMuPDF 打开/文本提取、目标块外像素稳定
 - 浏览器 E2E（Edge CDP）：`e2e-browser.mjs` 15/15、`e2e-onnx.mjs` 5/5、`e2e-single.mjs` 4/4、`e2e-extension.mjs` 7/7、`e2e-bridge.mjs` 4/4
   - 打开、双击编辑、实时重排预览、`Ctrl+Enter` 提交、Portal 抽拉/缩放/平移/多 Portal/ARIA/关闭、保存 PDF
@@ -179,17 +231,25 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
   - 桥接：open → reconnecting → 自动重连 open → 手动 `reconnectBridge()` open
   - 扫描页 OCR 行框与行级修补在浏览器中验证通过；渲染数据通过 `prepare_render_buffer` 零拷贝线性内存视图读取
 - 本地桥接：`scripts/bridge_server.py` 的 open/inspect/replace/save 全通过；断线自动重连 open→reconnecting→open 与手动 `reconnectBridge()` 验证通过；真实 LineageFS 桥只读 auth/resolve/read 通过；`pdfdecomp://open?...` URI 打开验证通过
-- ONNX 真实推理：`scripts/fetch_doclayout_model.py` 下载 DocLayout-YOLO 权重（75,324,598 B，SHA-256 `fece9af0…5b21`，不入 git）；浏览器加载后 `detectLayout(0)` 返回 23 个检测框，`layoutStatus.used=true`，`#layout-overlay` 绘制检测框（alpha 像素 16,625），`apply_layout_detections` 应用区域；`scripts/test_layout_onnx.py` 离线回归通过；无模型/运行时/空检测时回退启发式版面
+- ONNX 真实推理：`scripts/fetch_doclayout_model.py` 下载 DocLayout-YOLO 权重（75,324,598 B，SHA-256 `fece9af0…5b21`，不入 git）；浏览器加载后 `detectLayout(0)` 返回 23 个检测框，`layoutStatus.used=true`，`#layout-overlay` 绘制检测框（alpha 像素 16,625），`apply_layout_detections` 应用区域；`tests/test_layout_onnx.py` 离线回归通过；无模型/运行时/空检测时回退启发式版面
 - Edge 扩展：加载后访问 `.pdf` 成功重定向到 `viewer.html?src=…` 并渲染文档；选项页可关闭/开启重定向并同步 DNR 规则；`bridgeUrl`/`bridgeUri`/`bridgeToken` 持久化并自动连接本地桥
 - 单文件 HTML：`file://` 离线打开并渲染成功；「导出状态」生成 `pdfdecomp-state/v1` JSON
 - MCP：`initialize` / `tools/list` / `inspect_document_structure` / `fluid_replace_text` / `extract_semantic_links` 验证通过，输出通过 `qpdf --check`
 - 浏览器 E2E 复现（Windows/MSYS）：
   - `cd packages/web-viewport && npm run preview -- --port 4173 --strictPort`
   - 启动 Edge：`msedge.exe --headless=new --remote-debugging-port=9225 --user-data-dir=<temp> --enable-unsafe-webgpu --window-size=1440,900 "http://127.0.0.1:4173/?src=/sample.pdf"`
-  - `node scripts/e2e-browser.mjs 9225 127.0.0.1:4173`、`node scripts/e2e-onnx.mjs 9225 127.0.0.1:4173`、`node scripts/e2e-single.mjs 9225 release/paper_01.pdfdecomp.html`、`node scripts/e2e-bridge.mjs 9225 127.0.0.1:4173 4181`
-  - 扩展：在 `tests/fixtures` 运行 `python -m http.server 4180 --bind 127.0.0.1`，Edge 9224 加 `--disable-extensions-except=packages/shell-edge-ext --load-extension=packages/shell-edge-ext`，运行 `node scripts/e2e-extension.mjs 9224 4180 <extensionId>`
+  - `node tests/e2e-browser.mjs 9225 127.0.0.1:4173`、`node tests/e2e-onnx.mjs 9225 127.0.0.1:4173`、`node tests/e2e-single.mjs 9225 release/paper_01.pdfdecomp.html`、`node tests/e2e-bridge.mjs 9225 127.0.0.1:4173 4181`
+  - 扩展：在 `tests/fixtures` 运行 `python -m http.server 4180 --bind 127.0.0.1`，Edge 9224 加 `--disable-extensions-except=packages/shell-edge-ext --load-extension=packages/shell-edge-ext`，运行 `node tests/e2e-extension.mjs 9224 4180 <extensionId>`
 - NSIS 安装/卸载：静默安装到 `%LOCALAPPDATA%\PdfDecomp` 成功，创建桌面/开始菜单快捷方式与 `pdfdecomp://` 协议注册，安装版 exe 通过 URI 拉起并响应；静默卸载后文件、快捷方式、协议与卸载注册表项清理干净，测试后已恢复原开发版协议注册。
-- 发布产物：NSIS 安装包 10.84 MiB（11,365,287 B，含最新 UI/WASM 与 `pdfdecomp://` 协议注册，SHA-256 `9aadb027…e338d`）、单文件 HTML 18.33 MiB（19,225,081 B，SHA-256 `4820375b…f2e5c`）、优化后 WASM 14.30 MB（14,302,692 B，gzip 约 8.02 MB）；`scripts/release_smoke.py` 16/16 通过
+- 发布产物：NSIS 安装包 10.84 MiB（11,365,287 B，含最新 UI/WASM 与 `pdfdecomp://` 协议注册，SHA-256 `9aadb027…e338d`）、单文件 HTML 18.33 MiB（19,225,081 B，SHA-256 `4820375b…f2e5c`）、优化后 WASM 14.30 MB（14,302,692 B，gzip 约 8.02 MB）；`tests/release_smoke.py` 16/16 通过
+
+## 自打磨记录
+
+- **第一轮 · 核心与渲染**：逆向解析/IR/重排/增量写回、hayro 光栅化、WebGPU 视口与 Portal、Edge 扩展、Tauri 桌面壳、单文件 HTML、MCP/CLI。
+- **第二轮 · 桥接与交互**：本地 WebSocket/LineageFS 桥指数退避重连、深链、Portal 缩放/平移/多 Portal、CLI `layout-detect`/`bridge`、WASM `wasm-release` 体积优化。
+- **第三轮 · 性能与工程**：去除非必要 glyph/line/page/region 克隆、移动 `Line`、惰性 `fontdue`、复用 `ttf_parser::Face`；50 页解析 204.5→179–181ms（独立 bench 最低 153ms）、编辑 11.0→3.3ms；项目 crate clippy 0 warning；新增 ONNX/单文件/扩展/桥接 E2E 与 OCR 准确率脚本。
+- **第四轮 · OCR 与安装包**：修复倾斜样本 `re`/`ro`/`ri` 合并字形误判与超大 `?` 噪声框，scan_01/04/05 准确率 100%；NSIS 静默安装/卸载、快捷方式/协议注册、安装版 URI 拉起闭环验证；50 页解析 127–181ms、编辑 2.5–3.3ms。
+- **第五轮 · 标准仓库**：测试脚本归入 `tests/`、新增根 `build.mjs`/`package.json`、README 立项信息/交付物/验收/自打磨/目录、CI 与路径同步、GitHub 远端配置。
 
 ## 已知限制
 
@@ -201,7 +261,31 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - 溢出吸收：Tier 1 间距下限为原间距 65%；Tier 2 字号/行距按 98%/96%/94%/92% 逐级缩放；Tier 3 在编辑器显示琥珀色虚线预警与「向下顺延并提交」按钮。
 - 长文本编辑触发 Cassowary 兄弟段落顺移时，仅移动同区域文本块；跨区域（如表格）重叠由硬裁剪边界保护，空间不足时返回错误。
 - Tauri 壳已完成 `cargo check`、release 构建与 NSIS 安装包构建；预编译二进制位于 `packages/shell-desktop/dist/pdfdecomp-desktop.exe`，安装包位于 `packages/shell-desktop/dist/PdfDecomp_0.1.0_x64-setup.exe` 与 `release/`。已验证 `HKCU\Software\Classes\pdfdecomp` 注册与 `pdfdecomp://open?...` URI 拉起（进程响应、窗口标题正确）；`save_pdf` 临时目录单测通过。
-- 仓库已初始化 git 并配置 GitHub Actions CI（含 `workflow_dispatch`、桥接/多编辑/ONNX 离线回归/真实 PDF 可选任务）；未推送远程、未创建 PR。
-- 新增 CLI 子命令：`layout-detect`（解码 ONNX 输出 JSON）、`bridge`（探测本地桥端点）；桌面壳注册 `pdfdecomp://` 协议并监听深链；`scripts/measure_memory.py` 可测峰值内存。
-- 其他脚本：`scripts/test_bridge.py`（6/6）、`scripts/test_lineagefs_bridge.py`（只读 auth/resolve/read 796 B）、`scripts/test_multi_edit.py`（5 轮 qpdf 通过）、`scripts/test_ocr_accuracy.py`（scan_01/04/05 均 100%）、`scripts/e2e-onnx.mjs`（5/5）、`scripts/e2e-single.mjs`（4/4）、`scripts/e2e-extension.mjs`（7/7）、`scripts/e2e-bridge.mjs`（4/4）、`scripts/render_compare.py`（hayro vs PyMuPDF MAE 1.46–3.28）、`scripts/release_smoke.py`（16/16）。
+- 仓库已配置 GitHub 私有远端 `https://github.com/xyykmkefke/pdfdecomp`（`origin`/`main`）与 GitHub Actions CI（含 `workflow_dispatch`、桥接/多编辑/ONNX 离线回归/真实 PDF 可选任务）；未创建 PR。
+- 新增 CLI 子命令：`layout-detect`（解码 ONNX 输出 JSON）、`bridge`（探测本地桥端点）；桌面壳注册 `pdfdecomp://` 协议并监听深链；`tests/measure_memory.py` 可测峰值内存。
+- 其他脚本：`tests/test_bridge.py`（6/6）、`tests/test_lineagefs_bridge.py`（只读 auth/resolve/read 796 B）、`tests/test_multi_edit.py`（5 轮 qpdf 通过）、`tests/test_ocr_accuracy.py`（scan_01/04/05 均 100%）、`tests/e2e-onnx.mjs`（5/5）、`tests/e2e-single.mjs`（4/4）、`tests/e2e-extension.mjs`（7/7）、`tests/e2e-bridge.mjs`（4/4）、`tests/render_compare.py`（hayro vs PyMuPDF MAE 1.46–3.28）、`tests/release_smoke.py`（16/16）。
 - 第三方许可证见 `THIRD_PARTY_NOTICES.md`；体积/懒加载实验见 `PdfDecomp-体积与懒加载实验.md`。
+
+## 目录
+
+```text
+.
+├─ crates/
+│  ├─ pdfdecomp-core/    逆向排版内核
+│  ├─ pdfdecomp-wasm/    WASM 绑定
+│  ├─ pdfdecomp-gpu/     wgpu 合成器
+│  └─ pdfdecomp-mcp/     MCP/CLI
+├─ packages/
+│  ├─ web-viewport/      WebGPU 空间视口
+│  ├─ shell-edge-ext/    Edge 扩展
+│  ├─ shell-desktop/     Tauri 桌面壳
+│  └─ html-bundler/      单文件 HTML 打包器
+├─ tests/                回归/E2E/OCR/桥接/smoke + fixtures
+├─ scripts/              夹具生成/字体/模型/桥接服务
+├─ build.mjs             标准构建入口
+├─ package.json          构建/测试脚本
+├─ Cargo.toml / Cargo.lock
+├─ README.md / CHANGELOG.md / THIRD_PARTY_NOTICES.md
+├─ .github/workflows/ci.yml
+└─ release/              本地发布产物（不纳入 git）
+```

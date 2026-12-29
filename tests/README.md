@@ -1,0 +1,24 @@
+# tests/
+
+PdfDecomp 的测试与验收脚本。
+
+| 脚本 | 作用 |
+| --- | --- |
+| `verify.sh` | 一键全量验证：单测、GPU、31 样本回归、ONNX、OCR、桥接、多编辑、release smoke |
+| `regression.py` | 31 份高难度样本回归 + 50 页性能门禁 |
+| `real_pdf_regression.py` | 真实公开 PDF 回归（需 `tests/real_pdfs/`，不入 git） |
+| `test_ocr_accuracy.py` | 扫描页 OCR 字符准确率门禁（scan_01/04/05 100%） |
+| `test_layout_onnx.py` | DocLayout-YOLO 输出解码离线回归 |
+| `test_bridge.py` | 本地 WebSocket 桥协议测试 |
+| `test_lineagefs_bridge.py` | LineageFS 只读桥接测试（`--write` 可写隔离数据根） |
+| `test_multi_edit.py` | 多轮增量编辑 + `qpdf --check` |
+| `release_smoke.py` | 发布产物、WASM 体积、SHA-256 与内联检查 |
+| `render_compare.py` | hayro vs PyMuPDF 页面渲染对比 |
+| `measure_memory.py` | 解析/编辑峰值内存测量 |
+| `e2e-browser.mjs` | Edge CDP 浏览器端到端（编辑、重排、Portal、保存） |
+| `e2e-onnx.mjs` | ONNX 版面 E2E（23 框、overlay、PNG） |
+| `e2e-single.mjs` | 单文件 HTML `file://` 打开与状态导出 |
+| `e2e-extension.mjs` | Edge 扩展重定向、DNR 开关、bridge 配置 |
+| `e2e-bridge.mjs` | 桥接断线自动/手动重连 |
+
+夹具位于 `tests/fixtures/`；测试输出（`*_out/`、`real_pdfs/`）由 `.gitignore` 忽略。浏览器 E2E 复现步骤见根目录 `README.md`。

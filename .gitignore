@@ -33,3 +33,10 @@ Thumbs.db
 models/*.onnx
 models/*.part
 models/*.sha256
+
+# Local release artifacts (build with: node build.mjs --skip-wasm --installer)
+release/
+
+# Python caches
+__pycache__/
+*.pyc
