@@ -61,7 +61,7 @@ def main() -> int:
     if not CLI.exists():
         print(f"missing CLI: {CLI}")
         return 1
-    thresholds = {"scan_01": 0.995, "scan_04": 0.99, "scan_05": 0.99}
+    thresholds = {"scan_01": 0.995, "scan_02": 0.995, "scan_03": 0.995, "scan_04": 0.99, "scan_05": 0.99}
     results = []
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)

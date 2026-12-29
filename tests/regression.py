@@ -6,7 +6,8 @@ For every fixture in tests/fixtures/manifest.json:
   * pick an editable block, replace its text with a same-length edit
   * verify qpdf --check, PyMuPDF open, text extraction, and pixel stability
   * for scanned pages: run OCR and patch-based inpainting, verify pixel locality
-Finally run the 50-page parse and edit latency gates.
+Finally run the 50-page parse and edit latency gates (skip with --skip-perf
+or PDFDECOMP_SKIP_PERF=1, e.g. on slower Windows CI runners).
 """
 from __future__ import annotations
 
@@ -274,6 +275,7 @@ def test_scanned_fixture(entry: dict, summary: dict) -> dict:
 
 
 def main() -> int:
+    skip_perf = "--skip-perf" in sys.argv or os.environ.get("PDFDECOMP_SKIP_PERF") == "1"
     if not CLI.exists():
         print(f"CLI not found: {CLI}")
         return 2
@@ -318,33 +320,38 @@ def main() -> int:
         )
         print(f"[{mark}] {name:22s} {entry['kind']:20s} {detail}")
 
-    print("\nPerformance gates:")
-    bench_50 = cli_json("bench", str(FIXTURES / "paper_50_pages.pdf"), "--iterations", "10")
-    print(
-        f"  50-page parse avg={bench_50['parse_ms_avg']:.1f}ms (gate <250ms) "
-        f"edit avg={bench_50['edit_ms_avg']:.1f}ms (gate <15ms)"
-    )
-    if bench_50["parse_ms_avg"] >= 250.0:
-        failures += 1
-        print("  [FAIL] 50-page parse gate exceeded")
-    if bench_50["edit_ms_avg"] >= 15.0:
-        failures += 1
-        print("  [FAIL] edit latency gate exceeded")
+    bench_50 = None
+    bench_1 = None
+    if skip_perf:
+        print("\nPerformance gates skipped (--skip-perf / PDFDECOMP_SKIP_PERF=1).")
+    else:
+        print("\nPerformance gates:")
+        bench_50 = cli_json("bench", str(FIXTURES / "paper_50_pages.pdf"), "--iterations", "10")
+        print(
+            f"  50-page parse avg={bench_50['parse_ms_avg']:.1f}ms (gate <250ms) "
+            f"edit avg={bench_50['edit_ms_avg']:.1f}ms (gate <15ms)"
+        )
+        if bench_50["parse_ms_avg"] >= 250.0:
+            failures += 1
+            print("  [FAIL] 50-page parse gate exceeded")
+        if bench_50["edit_ms_avg"] >= 15.0:
+            failures += 1
+            print("  [FAIL] edit latency gate exceeded")
 
-    bench_1 = cli_json(
-        "bench",
-        str(FIXTURES / "paper_01.pdf"),
-        "--iterations",
-        "5",
-        "--block-id",
-        "59",
-        "--text",
-        "局部流式重排测试",
-    )
-    print(
-        f"  paper_01 parse avg={bench_1['parse_ms_avg']:.1f}ms "
-        f"edit avg={bench_1['edit_ms_avg']:.1f}ms"
-    )
+        bench_1 = cli_json(
+            "bench",
+            str(FIXTURES / "paper_01.pdf"),
+            "--iterations",
+            "5",
+            "--block-id",
+            "59",
+            "--text",
+            "局部流式重排测试",
+        )
+        print(
+            f"  paper_01 parse avg={bench_1['parse_ms_avg']:.1f}ms "
+            f"edit avg={bench_1['edit_ms_avg']:.1f}ms"
+        )
 
     passed = sum(1 for r in results if r["status"] == "pass")
     skipped = sum(1 for r in results if r["status"] == "skip")

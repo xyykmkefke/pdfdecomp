@@ -453,7 +453,7 @@ mod tests {
                 return;
             }
         };
-        let texture = vec![0u8, 0, 255, 255].repeat(4);
+        let texture = [0u8, 0, 255, 255].repeat(4);
         let solid = solid_quad([1.0, 0.0, 0.0, 1.0]);
         let textured = tex_quad();
         let out = compositor

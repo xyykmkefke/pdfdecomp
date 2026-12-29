@@ -2,6 +2,8 @@ use image::{Rgb, RgbImage};
 
 use crate::error::{PdfDecompError, Result};
 
+type SplitCandidate = (f32, f32, usize, char, char, usize, usize, usize, usize);
+
 #[derive(Debug, Clone)]
 pub struct OcrBox {
     pub x0: u32,
@@ -164,7 +166,7 @@ pub fn recognize_ascii_line(
             th,
         );
         let mut split: Option<(usize, char, char, usize, usize, usize, usize)> = None;
-        let mut best_cand: Option<(f32, f32, usize, char, char, usize, usize, usize, usize)> = None;
+        let mut best_cand: Option<SplitCandidate> = None;
         let width = e - s;
         if width >= 12 && gy1 > gy0 + 7 {
             let mut col_counts = vec![0usize; width];

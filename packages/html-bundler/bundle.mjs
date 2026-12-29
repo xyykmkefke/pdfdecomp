@@ -46,6 +46,9 @@ const pdfB64 = pdf.toString('base64');
 const safeJs = appJs.replace(/<\/script/gi, '<\\/script');
 const safeCss = css.replace(/<\/style/gi, '<\\/style');
 const name = path.basename(inputPath);
+const epochRaw = process.env.SOURCE_DATE_EPOCH;
+const epoch = epochRaw !== undefined && epochRaw !== '' ? Number(epochRaw) : NaN;
+const bundledAt = Number.isFinite(epoch) ? new Date(epoch * 1000).toISOString() : new Date().toISOString();
 
 const html = `<!doctype html>
 <html lang="zh-CN">
@@ -61,7 +64,7 @@ ${body}
 window.__PDFDECOMP_WASM_BASE64__ = "${wasmB64}";
 window.__PDFDECOMP_OPEN_NAME__ = ${JSON.stringify(name)};
 window.__PDFDECOMP_OPEN_BYTES__ = Uint8Array.from(atob("${pdfB64}"), function (c) { return c.charCodeAt(0); });
-window.__PDFDECOMP_BUNDLE_STATE__ = { source: ${JSON.stringify(name)}, bytes: ${pdf.length}, bundledAt: ${JSON.stringify(new Date().toISOString())} };
+window.__PDFDECOMP_BUNDLE_STATE__ = { source: ${JSON.stringify(name)}, bytes: ${pdf.length}, bundledAt: ${JSON.stringify(bundledAt)} };
 </script>
 <script type="module">${safeJs}</script>
 </body>

@@ -364,7 +364,7 @@ mod tests {
         let tensor = preprocess_rgba_to_nchw(&rgba, 4, 2, 4);
         assert_eq!(tensor.len(), 3 * 4 * 4);
         assert!((tensor[0] - 114.0 / 255.0).abs() < 1e-4);
-        let center = 1 * 4 + 1;
+        let center = 5;
         assert!((tensor[center] - 1.0).abs() < 1e-4);
     }
 

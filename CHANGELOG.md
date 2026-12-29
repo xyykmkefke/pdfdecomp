@@ -2,6 +2,16 @@
 
 ## v1.0.0 — 2026-12-29
 
+### Eighth-round corpus, reproducible build, and test coverage
+- OCR accuracy gate expanded to scan_01–scan_05 (all 100%, 343 boxes; thresholds 99.5%/99.5%/99.5%/99%/99%).
+- `tests/regression.py` supports `--skip-perf` / `PDFDECOMP_SKIP_PERF=1`; Windows CI runs the full 31-fixture regression without timing gates.
+- Added `tests/fetch_real_pdfs.py`: pinned URLs + sizes + SHA-256 for the 10 real PDFs; `--check`, `--only`, `--force`; real PDF regression 10/10.
+- Added `real-pdfs` workflow_dispatch CI job (fetch + regression); `windows-core` now also runs `regression.py --skip-perf`.
+- Single-file HTML bundling supports `SOURCE_DATE_EPOCH` for deterministic `bundledAt`; verified identical SHA-256 across repeated builds.
+- `build.mjs --help` documents options and environment (`CARGO_HOME`, `WASM_OPT`, `SOURCE_DATE_EPOCH`).
+- Clippy project crates back to 0 warnings (type alias in OCR candidate, test simplifications in ONNX/GPU); fmt baseline recorded (169 diffs, no bulk formatting); npm audit 0 vulnerabilities.
+- Added `tests/run_browser_e2e.py`: starts temporary HTTP server + headless Chromium/Edge with disposable profile, runs `e2e-single.mjs` (4/4), `e2e-onnx.mjs` (5/5), `e2e-bridge.mjs` (4/4), then cleans up processes/profile; skips cleanly when no browser is installed.
+
 ### Seventh-round Windows CI and installer smoke
 - Added `tests/installer_smoke.py`: Windows-only silent install/URI launch/uninstall smoke; backs up and restores any existing `pdfdecomp://` protocol registration, verifies install files, desktop/start-menu shortcuts and targets, protocol/uninstall registry entries, URI-launched process/window title, uninstall cleanup, and protocol restoration (22 checks).
 - CI: added `windows-core` job (Windows core unit tests, release CLI build, OCR/ONNX/bridge/multi-edit tests with qpdf) and `windows-installer` workflow_dispatch job (WASM + web + Tauri NSIS build + installer smoke).

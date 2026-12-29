@@ -59,6 +59,7 @@ jobs:
         run: cargo build --release -p pdfdecomp-mcp
       - name: Windows CLI, bridge, and multi-edit tests
         run: |
+          python tests/regression.py --skip-perf
           python tests/test_ocr_accuracy.py
           python tests/test_layout_onnx.py
           python tests/test_bridge.py
@@ -87,6 +88,28 @@ jobs:
         run: node build.mjs --installer
       - name: Silent install, URI launch, and uninstall smoke
         run: python tests/installer_smoke.py
+
+  real-pdfs:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install qpdf and Python test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qpdf
+          python -m pip install --upgrade pip
+          pip install pymupdf numpy pillow
+      - name: Build release CLI
+        run: cargo build --release -p pdfdecomp-mcp
+      - name: Fetch pinned real PDF corpus
+        run: python tests/fetch_real_pdfs.py
+      - name: Real-world PDF regression
+        run: python tests/real_pdf_regression.py
 
   wasm-and-web:
     runs-on: ubuntu-latest

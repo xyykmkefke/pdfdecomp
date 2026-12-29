@@ -10,6 +10,22 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const args = new Set(process.argv.slice(2));
+if (args.has('--help') || args.has('-h')) {
+  console.log(`Usage: node build.mjs [options]
+
+Options:
+  --skip-wasm     Reuse existing packages/web-viewport/src/wasm/pkg
+  --skip-web      Reuse existing web/shell assets
+  --no-optimize   Skip wasm-opt size optimization
+  --installer     Also build the Tauri NSIS installer
+  --help, -h      Show this help
+
+Environment:
+  CARGO_HOME         Rust toolchain home (default: ~/.cargo)
+  WASM_OPT           Path to wasm-opt (auto-detected from PATH or npm cache)
+  SOURCE_DATE_EPOCH  Fixed timestamp for reproducible single-file HTML bundles`);
+  process.exit(0);
+}
 const skipWasm = args.has('--skip-wasm');
 const skipWeb = args.has('--skip-web');
 const noOptimize = args.has('--no-optimize');

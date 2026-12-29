@@ -10,6 +10,6 @@
     "build:installer": "node build.mjs --skip-wasm --installer",
     "test": "bash tests/verify.sh",
     "verify": "bash tests/verify.sh",
-    "e2e": "node tests/e2e-browser.mjs"
+    "e2e": "python tests/run_browser_e2e.py"
   }
 }

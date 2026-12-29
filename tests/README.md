@@ -5,9 +5,10 @@ PdfDecomp 的测试与验收脚本。
 | 脚本 | 作用 |
 | --- | --- |
 | `verify.sh` | 一键全量验证：单测、GPU、31 样本回归、ONNX、OCR、桥接、多编辑、release smoke |
-| `regression.py` | 31 份高难度样本回归 + 50 页性能门禁 |
-| `real_pdf_regression.py` | 真实公开 PDF 回归（需 `tests/real_pdfs/`，不入 git） |
-| `test_ocr_accuracy.py` | 扫描页 OCR 字符准确率门禁（scan_01/04/05 100%） |
+| `regression.py` | 31 份高难度样本回归 + 50 页性能门禁（`--skip-perf` / `PDFDECOMP_SKIP_PERF=1` 跳过性能门禁） |
+| `fetch_real_pdfs.py` | 按固定 URL + SHA-256 下载真实 PDF 语料到忽略目录 `tests/real_pdfs/`（`--check` 只校验） |
+| `real_pdf_regression.py` | 真实公开 PDF 回归（需先运行 `fetch_real_pdfs.py`，语料不入 git） |
+| `test_ocr_accuracy.py` | 扫描页 OCR 字符准确率门禁（scan_01–05 100%） |
 | `test_layout_onnx.py` | DocLayout-YOLO 输出解码离线回归 |
 | `test_bridge.py` | 本地 WebSocket 桥协议测试 |
 | `test_lineagefs_bridge.py` | LineageFS 只读桥接测试（`--write` 可写隔离数据根） |
@@ -16,10 +17,11 @@ PdfDecomp 的测试与验收脚本。
 | `installer_smoke.py` | Windows NSIS 静默安装、快捷方式/协议/URI 拉起、静默卸载与协议恢复（需干净安装状态） |
 | `render_compare.py` | hayro vs PyMuPDF 页面渲染对比 |
 | `measure_memory.py` | 解析/编辑峰值内存测量 |
+| `run_browser_e2e.py` | 本地一键浏览器 E2E 冒烟：自动启动临时 HTTP 服务 + headless Chromium/Edge，运行 single/ONNX/bridge 三套脚本并清理 |
 | `e2e-browser.mjs` | Edge CDP 浏览器端到端（编辑、重排、Portal、保存） |
 | `e2e-onnx.mjs` | ONNX 版面 E2E（23 框、overlay、PNG） |
 | `e2e-single.mjs` | 单文件 HTML `file://` 打开与状态导出 |
 | `e2e-extension.mjs` | Edge 扩展重定向、DNR 开关、bridge 配置 |
 | `e2e-bridge.mjs` | 桥接断线自动/手动重连 |
 
-夹具位于 `tests/fixtures/`；测试输出（`*_out/`、`real_pdfs/`）由 `.gitignore` 忽略。浏览器 E2E 复现步骤见根目录 `README.md`。
+夹具位于 `tests/fixtures/`；测试输出（`*_out/`、`real_pdfs/`）由 `.gitignore` 忽略。浏览器 E2E 复现步骤见根目录 `README.md`。`installer_smoke.py` 仅 Windows 运行，会静默安装/卸载 NSIS 安装包，需干净的 `%LOCALAPPDATA%\\PdfDecomp` 状态；脚本会备份并恢复既有 `pdfdecomp://` 协议。
