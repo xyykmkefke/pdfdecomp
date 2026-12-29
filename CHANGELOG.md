@@ -2,6 +2,10 @@
 
 ## v1.0.0 — 2026-12-29
 
+### Seventh-round Windows CI and installer smoke
+- Added `tests/installer_smoke.py`: Windows-only silent install/URI launch/uninstall smoke; backs up and restores any existing `pdfdecomp://` protocol registration, verifies install files, desktop/start-menu shortcuts and targets, protocol/uninstall registry entries, URI-launched process/window title, uninstall cleanup, and protocol restoration (22 checks).
+- CI: added `windows-core` job (Windows core unit tests, release CLI build, OCR/ONNX/bridge/multi-edit tests with qpdf) and `windows-installer` workflow_dispatch job (WASM + web + Tauri NSIS build + installer smoke).
+
 ### Sixth-round build and cross-platform hardening
 - `build.mjs`: resolves `cargo`/`wasm-bindgen` from `PATH` or `CARGO_HOME`/`~/.cargo/bin`, and resolves a working Windows `npm.cmd` (system Node install before PATH shim); subprocesses inherit the resolved tool path.
 - Verified full `node build.mjs` (WASM → wasm-bindgen → wasm-opt → Web → shell sync → single-file HTML) and `node build.mjs --skip-wasm --skip-web --installer` (Tauri/NSIS) locally; release smoke 16/16.

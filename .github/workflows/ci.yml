@@ -40,6 +40,54 @@ jobs:
         if: ${{ hashFiles('tests/real_pdfs/*.pdf') != '' }}
         run: python tests/real_pdf_regression.py
 
+  windows-core:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install qpdf and Python test dependencies
+        run: |
+          choco install qpdf -y --no-progress
+          python -m pip install --upgrade pip
+          pip install pymupdf numpy pillow websockets
+      - name: Core unit tests
+        run: cargo test -p pdfdecomp-core --release --lib
+      - name: Build release CLI and MCP server
+        run: cargo build --release -p pdfdecomp-mcp
+      - name: Windows CLI, bridge, and multi-edit tests
+        run: |
+          python tests/test_ocr_accuracy.py
+          python tests/test_layout_onnx.py
+          python tests/test_bridge.py
+          python tests/test_lineagefs_bridge.py
+          python tests/test_multi_edit.py
+
+  windows-installer:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install wasm-bindgen-cli
+        run: cargo install wasm-bindgen-cli --version 0.2.131 --locked
+      - name: Install web dependencies
+        run: npm install --prefix packages/web-viewport
+      - name: Build NSIS installer
+        run: node build.mjs --installer
+      - name: Silent install, URI launch, and uninstall smoke
+        run: python tests/installer_smoke.py
+
   wasm-and-web:
     runs-on: ubuntu-latest
     steps:

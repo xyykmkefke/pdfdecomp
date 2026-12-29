@@ -13,6 +13,7 @@ PdfDecomp 的测试与验收脚本。
 | `test_lineagefs_bridge.py` | LineageFS 只读桥接测试（`--write` 可写隔离数据根） |
 | `test_multi_edit.py` | 多轮增量编辑 + `qpdf --check` |
 | `release_smoke.py` | 发布产物、WASM 体积、SHA-256 与内联检查 |
+| `installer_smoke.py` | Windows NSIS 静默安装、快捷方式/协议/URI 拉起、静默卸载与协议恢复（需干净安装状态） |
 | `render_compare.py` | hayro vs PyMuPDF 页面渲染对比 |
 | `measure_memory.py` | 解析/编辑峰值内存测量 |
 | `e2e-browser.mjs` | Edge CDP 浏览器端到端（编辑、重排、Portal、保存） |

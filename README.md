@@ -69,6 +69,7 @@ tests/
   test_lineagefs_bridge.py LineageFS 桥接测试（只读/隔离写）
   test_multi_edit.py     多轮增量编辑测试
   release_smoke.py       发布产物 smoke
+  installer_smoke.py     Windows NSIS 安装/URI/卸载 smoke
   render_compare.py      hayro vs PyMuPDF 渲染对比
   measure_memory.py      峰值内存测量
   e2e-browser.mjs        Edge CDP 端到端测试
@@ -252,6 +253,7 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - **第四轮 · OCR 与安装包**：修复倾斜样本 `re`/`ro`/`ri` 合并字形误判与超大 `?` 噪声框，scan_01/04/05 准确率 100%；NSIS 静默安装/卸载、快捷方式/协议注册、安装版 URI 拉起闭环验证；50 页解析 127–181ms、编辑 2.5–3.3ms。
 - **第五轮 · 标准仓库**：测试脚本归入 `tests/`、新增根 `build.mjs`/`package.json`、README 立项信息/交付物/验收/自打磨/目录、CI 与路径同步、GitHub 远端配置。
 - **第六轮 · 构建与跨平台收尾**：`build.mjs` 自动解析 `cargo`/`wasm-bindgen`/`npm`（含 Windows 系统 npm 与 `CARGO_HOME`），完整构建与 `--installer` 通过；测试跨平台选择 CLI 可执行文件名；CI 两作业通过。
+- **第七轮 · Windows CI 与安装包自动验收**：新增 `windows-core` CI 作业与 `windows-installer` 手动作业；新增 `tests/installer_smoke.py`，本地验证静默安装、快捷方式/协议/卸载项、URI 拉起、静默卸载与协议恢复共 22 项检查。
 
 ## 已知限制
 
