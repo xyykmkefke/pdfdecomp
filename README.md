@@ -36,6 +36,11 @@ scripts/
   regression.py          31 样本回归 + 性能门禁
   real_pdf_regression.py 10 份真实 PDF 兼容性回归
   e2e-browser.mjs        Edge CDP 端到端测试
+  e2e-onnx.mjs           ONNX 版面 E2E（23 框/overlay/PNG）
+  e2e-single.mjs         单文件 HTML E2E（file:// + 状态导出）
+  e2e-extension.mjs      Edge 扩展 E2E（重定向/DNR 开关/bridge 配置）
+  e2e-bridge.mjs         桥接断线重连 E2E
+  test_ocr_accuracy.py   扫描页 OCR 准确率门禁
   bridge_server.py       本地 WebSocket / LineageFS 桥接服务器
   verify.sh              一键运行单元测试 + 回归 + 性能门禁
 release/                 发布产物（NSIS 安装包、单文件 HTML、SHA256SUMS）
@@ -161,20 +166,24 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - `python scripts/regression.py`：31/31 passed（30 份要求样本 + 50 页基准）
   - 每份文本样本：解析 → 同长度替换 → `qpdf --check` → PyMuPDF 打开/文本提取 → 目标块外像素差为 0
   - 每份扫描样本：OCR 识别 → 行级修补重排 → 修补框外像素差为 0 → 增量替换图像 XObject 并通过 `qpdf --check`
-  - 性能门禁：空闲复测 50 页解析平均 204.5ms（<250ms）、编辑 11.0ms（<15ms）；`verify.sh` 复跑 224.5/12.0ms；高负载时可能波动
+  - 性能门禁（第三轮优化后）：50 页解析平均 153–184ms（独立 bench，10 次；最终 183.9ms）/ 179–181ms（`regression.py` / `verify.sh`），编辑平均 3.3–3.6ms（最终 3.4ms；门禁 <250ms / <15ms）；优化前为 204.5ms / 11.0ms，外部 rustc 构建竞争时曾升至 257–355ms。第三轮通过去除非必要 glyph/line/page/region 克隆、复用 ttf_parser Face、惰性 fontdue 解析，将 layout 176→59ms、edit 21→3.6ms
 - `python scripts/real_pdf_regression.py`：10/10 passed（6 篇 arXiv 论文 + IRS 1040/W-4/W-9/Pub 15）
   - 覆盖 2–100 页、双栏/表单/大文件；替换后 `qpdf --check`、PyMuPDF 打开/文本提取、目标块外像素稳定
-- 浏览器 E2E（`node scripts/e2e-browser.mjs`，Edge CDP）：15/15 passed
+- 浏览器 E2E（Edge CDP）：`e2e-browser.mjs` 15/15、`e2e-onnx.mjs` 5/5、`e2e-single.mjs` 4/4、`e2e-extension.mjs` 7/7、`e2e-bridge.mjs` 4/4
   - 打开、双击编辑、实时重排预览、`Ctrl+Enter` 提交、Portal 抽拉/缩放/平移/多 Portal/ARIA/关闭、保存 PDF
   - WebGPU 后端在启用 `--enable-unsafe-webgpu` 的 Edge 中验证通过；无 GPU 时自动回退 Canvas2D
   - 页面纹理使用 hayro WASM 光栅化；Portal 按住拖拽抽拉通过 CDP 验证
-  - 扫描页 OCR 行框与行级修补在浏览器中验证通过；优化后 WASM（14.29 MB，14,293,974 B，`wasm-release` opt-level z）在浏览器中验证通过；渲染数据通过 `prepare_render_buffer` 零拷贝线性内存视图读取
+  - ONNX 真实模型：23 个检测框、`layoutStatus.used=true`、`#layout-overlay` 绘制（alpha 像素 32,917）、hayro PNG 79,862 B
+  - 单文件 `file://`：WebGPU 打开、状态导出 `pdfdecomp-state/v1` 含 bundle/summary
+  - 扩展：`.pdf` 重定向到 `viewer.html?src=…`、选项页 DNR 关闭/开启（0/1 条规则）、`bridgeUrl`/`bridgeUri`/`bridgeToken` 持久化
+  - 桥接：open → reconnecting → 自动重连 open → 手动 `reconnectBridge()` open
+  - 扫描页 OCR 行框与行级修补在浏览器中验证通过；渲染数据通过 `prepare_render_buffer` 零拷贝线性内存视图读取
 - 本地桥接：`scripts/bridge_server.py` 的 open/inspect/replace/save 全通过；断线自动重连 open→reconnecting→open 与手动 `reconnectBridge()` 验证通过；真实 LineageFS 桥只读 auth/resolve/read 通过；`pdfdecomp://open?...` URI 打开验证通过
 - ONNX 真实推理：`scripts/fetch_doclayout_model.py` 下载 DocLayout-YOLO 权重（75,324,598 B，SHA-256 `fece9af0…5b21`，不入 git）；浏览器加载后 `detectLayout(0)` 返回 23 个检测框，`layoutStatus.used=true`，`#layout-overlay` 绘制检测框（alpha 像素 16,625），`apply_layout_detections` 应用区域；`scripts/test_layout_onnx.py` 离线回归通过；无模型/运行时/空检测时回退启发式版面
 - Edge 扩展：加载后访问 `.pdf` 成功重定向到 `viewer.html?src=…` 并渲染文档；选项页可关闭/开启重定向并同步 DNR 规则；`bridgeUrl`/`bridgeUri`/`bridgeToken` 持久化并自动连接本地桥
 - 单文件 HTML：`file://` 离线打开并渲染成功；「导出状态」生成 `pdfdecomp-state/v1` JSON
 - MCP：`initialize` / `tools/list` / `inspect_document_structure` / `fluid_replace_text` / `extract_semantic_links` 验证通过，输出通过 `qpdf --check`
-- 发布产物：NSIS 安装包 10.84 MiB（11,367,551 B，含最新 UI/WASM 与 `pdfdecomp://` 协议注册，SHA-256 `c43d5b2c…91a8f`）、单文件 HTML 18.32 MiB（19,213,457 B，SHA-256 `dfbad512…e40d4`）、优化后 WASM 14.29 MB（14,293,974 B，gzip 约 8.02 MB）；`scripts/release_smoke.py` 16/16 通过
+- 发布产物：NSIS 安装包 10.84 MiB（11,368,263 B，含最新 UI/WASM 与 `pdfdecomp://` 协议注册，SHA-256 `c12d8a0e…5630a`）、单文件 HTML 18.33 MiB（19,223,921 B，SHA-256 `ec8e9f91…3a2c`）、优化后 WASM 14.30 MB（14,301,820 B，gzip 约 8.02 MB）；`scripts/release_smoke.py` 16/16 通过
 
 ## 已知限制
 
@@ -185,8 +194,8 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - 扫描页 OCR 为轻量 ASCII 模板匹配（Otsu 阈值、逐行字号估计、双线性去斜、投影斜率细化、自适应模板分辨率、粘连字形拆分、i/I 点隙判别）；scan_01 字符准确率 99.13%，1.2° 倾斜 scan_04/05 约 98.25%（仍有少量 r/m 混淆）；扫描页修补结果会以增量更新替换图像 XObject 并随 `Ctrl+S` 保存。
 - 溢出吸收：Tier 1 间距下限为原间距 65%；Tier 2 字号/行距按 98%/96%/94%/92% 逐级缩放；Tier 3 在编辑器显示琥珀色虚线预警与「向下顺延并提交」按钮。
 - 长文本编辑触发 Cassowary 兄弟段落顺移时，仅移动同区域文本块；跨区域（如表格）重叠由硬裁剪边界保护，空间不足时返回错误。
-- Tauri 壳已完成 `cargo check`、release 构建与 NSIS 安装包构建；预编译二进制位于 `packages/shell-desktop/dist/pdfdecomp-desktop.exe`，安装包位于 `packages/shell-desktop/dist/PdfDecomp_0.1.0_x64-setup.exe` 与 `release/`。
+- Tauri 壳已完成 `cargo check`、release 构建与 NSIS 安装包构建；预编译二进制位于 `packages/shell-desktop/dist/pdfdecomp-desktop.exe`，安装包位于 `packages/shell-desktop/dist/PdfDecomp_0.1.0_x64-setup.exe` 与 `release/`。已验证 `HKCU\Software\Classes\pdfdecomp` 注册与 `pdfdecomp://open?...` URI 拉起（进程响应、窗口标题正确）；`save_pdf` 临时目录单测通过。
 - 仓库已初始化 git 并配置 GitHub Actions CI（含 `workflow_dispatch`、桥接/多编辑/ONNX 离线回归/真实 PDF 可选任务）；未推送远程、未创建 PR。
 - 新增 CLI 子命令：`layout-detect`（解码 ONNX 输出 JSON）、`bridge`（探测本地桥端点）；桌面壳注册 `pdfdecomp://` 协议并监听深链；`scripts/measure_memory.py` 可测峰值内存。
-- 其他脚本：`scripts/test_bridge.py`（6/6）、`scripts/test_lineagefs_bridge.py`（只读 auth/resolve/read 796 B）、`scripts/test_multi_edit.py`（5 轮 qpdf 通过）、`scripts/render_compare.py`（hayro vs PyMuPDF MAE 1.46–3.28）、`scripts/release_smoke.py`（16/16）。
+- 其他脚本：`scripts/test_bridge.py`（6/6）、`scripts/test_lineagefs_bridge.py`（只读 auth/resolve/read 796 B）、`scripts/test_multi_edit.py`（5 轮 qpdf 通过）、`scripts/test_ocr_accuracy.py`（scan_01 99.13%，scan_04/05 98.25%）、`scripts/e2e-onnx.mjs`（5/5）、`scripts/e2e-single.mjs`（4/4）、`scripts/e2e-extension.mjs`（7/7）、`scripts/e2e-bridge.mjs`（4/4）、`scripts/render_compare.py`（hayro vs PyMuPDF MAE 1.46–3.28）、`scripts/release_smoke.py`（16/16）。
 - 第三方许可证见 `THIRD_PARTY_NOTICES.md`；体积/懒加载实验见 `PdfDecomp-体积与懒加载实验.md`。

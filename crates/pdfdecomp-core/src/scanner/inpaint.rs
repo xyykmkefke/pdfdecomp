@@ -44,7 +44,7 @@ pub fn inpaint_rgb(
                     continue;
                 }
                 let conf = patch_confidence(&confidence, w, h, x, y, patch_radius);
-                let data = gradient_magnitude(image, &mask, w, h, x, y);
+                let data = gradient_magnitude(image, mask, w, h, x, y);
                 let priority = conf * (0.15 + data.min(1.0));
                 if best.map(|(_, _, p)| priority > p).unwrap_or(true) {
                     best = Some((x, y, priority));
@@ -54,7 +54,7 @@ pub fn inpaint_rgb(
         let Some((tx, ty, _)) = best else {
             break;
         };
-        let (sx, sy) = find_best_source_patch(image, &mask, w, h, tx, ty, patch_radius, search_radius)
+        let (sx, sy) = find_best_source_patch(image, mask, w, h, tx, ty, patch_radius, search_radius)
             .unwrap_or((tx, ty));
         let conf = patch_confidence(&confidence, w, h, tx, ty, patch_radius);
         let mut changed = 0usize;

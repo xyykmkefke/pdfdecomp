@@ -189,6 +189,7 @@ thread_local! {
     static LAYOUT_CX: RefCell<LayoutContext<[u8; 4]>> = RefCell::new(LayoutContext::new());
 }
 
+#[allow(clippy::type_complexity)]
 fn parley_line_ranges(input: &ReflowInput) -> Result<(Vec<(usize, usize)>, Vec<f32>, f32)> {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     input.font_bytes.hash(&mut hasher);

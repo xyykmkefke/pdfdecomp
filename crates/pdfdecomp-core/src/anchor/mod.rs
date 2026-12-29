@@ -217,14 +217,14 @@ fn find_target(targets: &[Target], kind: LinkType, number: &str, source_page: u3
         return None;
     }
     candidates.sort_by_key(|t| {
-        let page_dist = if t.page_index == source_page {
+        
+        if t.page_index == source_page {
             0
         } else if t.page_index > source_page {
             (t.page_index - source_page) as i64
         } else {
             ((source_page - t.page_index) as i64) * 2
-        };
-        page_dist
+        }
     });
     candidates.first().map(|t| (*t).clone())
 }

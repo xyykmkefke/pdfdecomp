@@ -81,7 +81,6 @@ pub fn fluid_replace_text(
     }
     let (page_index, block) = ir
         .find_block(block_id)
-        .map(|(p, b)| (p, b.clone()))
         .ok_or(PdfDecompError::BlockNotFound(block_id))?;
     if !block.is_editable {
         return Err(PdfDecompError::NotEditable(
@@ -91,19 +90,16 @@ pub fn fluid_replace_text(
     }
     let page = ir
         .page(page_index)
-        .cloned()
         .ok_or(PdfDecompError::PageNotFound(page_index))?;
     let region = page
         .layout_regions
         .iter()
         .find(|r| r.blocks.iter().any(|b| b.id == block_id))
-        .cloned()
         .ok_or_else(|| PdfDecompError::Patch(format!("region for block {block_id} not found")))?;
 
     // 1. Choose the layout/encoding font.
-    let orig_meta = ir.find_font(&block.style_profile.primary_font_id).cloned();
+    let orig_meta = ir.find_font(&block.style_profile.primary_font_id);
     let orig_covers = orig_meta
-        .as_ref()
         .map(|m| {
             !m.font_bytes.is_empty()
                 && new_text
@@ -116,7 +112,7 @@ pub fn fluid_replace_text(
     let serif = is_serif_font_name(&block.style_profile.font_name);
     let fallback = fallback_font(serif);
     let (layout_bytes, layout_family, fallback_font_used, tz_scale) = if orig_covers {
-        let meta = orig_meta.as_ref().unwrap();
+        let meta = orig_meta.unwrap();
         let family = family_name_from_bytes(&meta.font_bytes)
             .unwrap_or_else(|| block.style_profile.font_name.clone());
         (meta.font_bytes.clone(), family, false, 100.0)
@@ -181,7 +177,7 @@ pub fn fluid_replace_text(
             break;
         }
         let delta_h = reflow.height - old_height;
-        let sol = solve_vertical_layout(&block, &region, block_id, delta_h, options)?;
+        let sol = solve_vertical_layout(block, region, block_id, delta_h, options)?;
         last_overflow = sol.overflow;
         if sol.overflow <= 0.5 {
             chosen = Some((reflow, scale, sol));
@@ -273,13 +269,18 @@ pub fn fluid_replace_text(
             .map(|g| g.horizontal_scale * 100.0),
     )
     .unwrap_or(100.0);
-    let original_encoder = orig_meta.as_ref().map(|m| {
+    let original_encoder = orig_meta.map(|m| {
         let unicode_to_code = if m.font_bytes.is_empty() {
             m.unicode_to_code.clone()
         } else {
+            let face = ttf_parser::Face::parse(&m.font_bytes, 0).ok();
             m.unicode_to_code
                 .iter()
-                .filter(|(ch, _)| ttf_has_char(&m.font_bytes, **ch))
+                .filter(|(ch, _)| {
+                    face.as_ref()
+                        .and_then(|f| f.glyph_index(**ch))
+                        .is_some()
+                })
                 .map(|(ch, code)| (*ch, code.clone()))
                 .collect()
         };
@@ -459,7 +460,7 @@ fn solve_vertical_layout(
     if !options.preserve_layout || delta_h <= 0.0 {
         return Ok(VerticalSolution::default());
     }
-    let mut sorted_blocks = region.blocks.clone();
+    let mut sorted_blocks: Vec<&SemanticBlock> = region.blocks.iter().collect();
     sorted_blocks.sort_by(|a, b| {
         b.bbox
             .y1
@@ -470,10 +471,9 @@ fn solve_vertical_layout(
         .iter()
         .position(|b| b.id == block_id)
         .ok_or_else(|| PdfDecompError::Patch("target block missing from region".into()))?;
-    let all_below: Vec<SemanticBlock> = sorted_blocks[target_pos + 1..].to_vec();
-    let mut siblings: Vec<SemanticBlock> = Vec::new();
+    let mut siblings: Vec<&SemanticBlock> = Vec::new();
     let mut bottom_boundary = region.hard_clip_bounds.y0;
-    for sib in all_below {
+    for sib in &sorted_blocks[target_pos + 1..] {
         if sib.kind == BlockKind::Footnote {
             bottom_boundary = sib.bbox.y1;
             break;

@@ -1,0 +1,38 @@
+# Changelog
+
+## v1.0.0 — 2026-12-29
+
+### Third-round hardening and performance
+- Performance: removed redundant glyph/line/page/region clones in layout and patcher; `detect_columns`/`group_lines_into_blocks` now move lines instead of cloning; `ParsedFont::fontdue` is parsed lazily; edit path reuses one `ttf_parser::Face` instead of parsing per character and borrows font metadata instead of cloning it.
+- Measured 50-page benchmark: parse avg 204.5 ms → 153.2 ms standalone (179.3 ms in `regression.py`), edit avg 11.0 ms → 3.3–3.6 ms; layout phase 176 ms → 59 ms; edit path 21 ms → 3.6 ms.
+- Clippy: project crates (`core`, `gpu`, `wasm`, `mcp`) report 0 warnings; only vendored `allsorts` retains 122 warnings. `cargo fmt --check` baseline recorded (167 diffs / 25 files), no bulk formatting.
+- E2E scripts: `scripts/e2e-onnx.mjs` (5/5, 23 boxes/overlay/PNG), `scripts/e2e-single.mjs` (4/4, `file://` + state export), `scripts/e2e-extension.mjs` (7/7, redirect/DNR toggle/bridge config), `scripts/e2e-bridge.mjs` (4/4, reconnect).
+- Regression: `scripts/test_ocr_accuracy.py` (scan_01 99.13%, scan_04/05 98.25%, 343 boxes), `scripts/verify.sh` updated, CI runs OCR accuracy.
+- Desktop: verified `pdfdecomp://` HKCU registration and URI launch; `save_pdf` helper test passes; LineageFS bridge read-only test passes.
+
+### Core
+- Pure Rust/WASM reverse-typesetting kernel: PDF parsing, DocumentIR, R-Tree, semantic links, Parley line breaking, Cassowary constraint reflow, allsorts font subsetting, surgical redaction, incremental update write-back.
+- hayro high-fidelity page rasterization (`render_page_png`, CLI `render-page`), page renderer cache, custom fallback font resolver for non-embedded standard fonts and CJK.
+- DocLayout-YOLO ONNX adapter: letterbox preprocessing, YOLOv10 `[1,N,6]` and channels-first/last decoding, per-class NMS, region refinement, heuristic fallback.
+- Scanned-page OCR/inpainting: Otsu threshold, per-line font size estimation, bilinear deskew, projection slope refinement, adaptive template resolution, merged-glyph splitting, i/I dot-gap heuristic.
+- Tokenizer hardening: progress guarantee for unexpected delimiters in arrays/dictionaries, 256-level nesting limit, 1000-round random-byte fuzz test.
+- Table detection edge tests (merged cells, borderless/tiny tables), fallback font coverage tests, invalid PDF/scale error tests.
+
+### Web viewport
+- WebGPU spatial viewport with Canvas2D fallback; hayro page textures; double-click editing, live reflow preview, Tier 1/2/3 overflow absorption, zero-copy render buffer.
+- Semantic Portal: click/drag pull, wheel zoom, drag pan, up to 3 portals, ARIA labels and keyboard close.
+- Local WebSocket bridge and LineageFS bridge (`lineagefs-bridge/v1`) with exponential-backoff reconnect, status toast, manual `reconnectBridge()`.
+- ONNX layout overlay, status pill, `apply_layout_detections`; extension options for `layoutModel`, `bridgeUrl`, `bridgeUri`, `bridgeToken`.
+- Single-file HTML export state (`pdfdecomp-state/v1`) and reset.
+
+### Shells and tools
+- Edge MV3 extension: DNR PDF redirect, context menu, options page, icons, viewer sync.
+- Tauri v2 desktop shell: `pdfdecomp://` deep-link registration and `getCurrent`/`onOpenUrl` handling; `save_pdf_to_dir` helper with tests; NSIS installer.
+- CLI: `inspect`, `extract`, `links`, `render-data`, `replace`, `bench`, `replace-image`, `render-page`, `ocr`, `scan-edit`, `layout-detect`, `bridge`.
+- MCP stdio server: `inspect_document_structure`, `fluid_replace_text`, `extract_semantic_links`, `render_page`, `decode_layout_output`.
+
+### Build and release
+- `wasm-release` profile (`opt-level = "z"`): WASM 16.21 MB → 14.30 MB (14,301,820 B; gzip 8.02 MB).
+- Release artifacts: NSIS installer 10.84 MiB (11,368,263 B, SHA-256 c12d8a0e…5630a), single-file HTML 18.33 MiB (19,223,921 B, SHA-256 ec8e9f91…3a2c), `release/SHA256SUMS.txt`, `scripts/release_smoke.py`.
+- CI: core/GPU tests, 31-fixture regression, bridge/multi-edit/ONNX/OCR tests, optional real PDF regression, wasm32 + web build.
+- Scripts: `regression.py`, `real_pdf_regression.py`, `render_compare.py`, `test_bridge.py`, `test_lineagefs_bridge.py`, `test_multi_edit.py`, `test_layout_onnx.py`, `test_ocr_accuracy.py`, `measure_memory.py`, `release_smoke.py`, `fetch_doclayout_model.py`, `e2e-browser.mjs`, `e2e-onnx.mjs`, `e2e-single.mjs`, `e2e-extension.mjs`, `e2e-bridge.mjs`.

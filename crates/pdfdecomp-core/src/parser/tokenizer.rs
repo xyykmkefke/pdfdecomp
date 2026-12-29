@@ -339,7 +339,7 @@ impl<'a> Lexer<'a> {
             nibbles.push(0);
         }
         let mut out = Vec::with_capacity(nibbles.len() / 2);
-        for pair in nibbles.chunks_exact(2) {
+        for pair in nibbles.as_chunks::<2>().0 {
             out.push((pair[0] << 4) | pair[1]);
         }
         Ok(out)

@@ -234,7 +234,7 @@ fn scan_tokens(data: &[u8]) -> Result<Vec<CMapToken>> {
                     nibbles.push(0);
                 }
                 let bytes = nibbles
-                    .chunks_exact(2)
+                    .as_chunks::<2>().0.iter()
                     .map(|p| (p[0] << 4) | p[1])
                     .collect();
                 tokens.push(CMapToken::Hex(bytes));
@@ -318,7 +318,7 @@ pub fn decode_utf16be(bytes: &[u8]) -> String {
         return (bytes[0] as char).to_string();
     }
     let units: Vec<u16> = bytes
-        .chunks_exact(2)
+        .as_chunks::<2>().0.iter()
         .map(|c| ((c[0] as u16) << 8) | c[1] as u16)
         .collect();
     char::decode_utf16(units)
@@ -343,8 +343,8 @@ pub fn build_tounicode_cmap(entries: &[(u16, char)]) -> String {
     out.push_str("/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n");
     out.push_str("/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n");
     out.push_str("1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n");
-    let mut chunks = entries.chunks(100);
-    while let Some(chunk) = chunks.next() {
+    let chunks = entries.chunks(100);
+    for chunk in chunks {
         out.push_str(&format!("{} beginbfchar\n", chunk.len()));
         for (cid, ch) in chunk {
             let dst = encode_utf16be(&ch.to_string());

@@ -19,4 +19,18 @@ if [ -d tests/real_pdfs ] && [ "$(ls -A tests/real_pdfs 2>/dev/null)" ]; then
   PYTHONIOENCODING=utf-8 python scripts/real_pdf_regression.py
 fi
 
+echo "== ONNX offline decode regression =="
+PYTHONIOENCODING=utf-8 python scripts/test_layout_onnx.py
+
+echo "== OCR accuracy regression =="
+PYTHONIOENCODING=utf-8 python scripts/test_ocr_accuracy.py
+
+echo "== bridge protocol + multi-edit =="
+PYTHONIOENCODING=utf-8 python scripts/test_bridge.py
+PYTHONIOENCODING=utf-8 python scripts/test_lineagefs_bridge.py
+PYTHONIOENCODING=utf-8 python scripts/test_multi_edit.py
+
+echo "== release smoke =="
+PYTHONIOENCODING=utf-8 python scripts/release_smoke.py
+
 echo "== done =="

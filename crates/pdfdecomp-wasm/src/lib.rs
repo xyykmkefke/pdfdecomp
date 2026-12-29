@@ -306,6 +306,7 @@ pub fn doclayout_preprocess_rgba(rgba: &[u8], width: u32, height: u32, target: u
 
 /// Decode a DocLayout-YOLO output tensor into page-space detections (JSON).
 #[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
 pub fn doclayout_decode(
     output: &[f32],
     shape: &[u32],

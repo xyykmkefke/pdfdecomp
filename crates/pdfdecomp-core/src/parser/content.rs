@@ -96,8 +96,8 @@ pub fn parse_page_resources(doc: &Document, page_id: ObjectId) -> Result<PageRes
                     let Some(stream_obj) = deref(doc, value) else { continue };
                     let Ok(stream) = stream_obj.as_stream() else { continue };
                     let subtype = dict_name(&stream.dict, b"Subtype").unwrap_or_default();
-                    let width = stream.dict.get(b"Width").and_then(|o| obj_f32(o)).unwrap_or(0.0) as u32;
-                    let height = stream.dict.get(b"Height").and_then(|o| obj_f32(o)).unwrap_or(0.0) as u32;
+                    let width = stream.dict.get(b"Width").and_then(obj_f32).unwrap_or(0.0) as u32;
+                    let height = stream.dict.get(b"Height").and_then(obj_f32).unwrap_or(0.0) as u32;
                     let is_image = subtype == "Image";
                     out.xobjects.insert(
                         name.clone(),
@@ -120,7 +120,7 @@ pub fn parse_page_resources(doc: &Document, page_id: ObjectId) -> Result<PageRes
                         continue;
                     }
                     if let Some(d) = deref(doc, value).and_then(|o| o.as_dict().ok()) {
-                        let ca = d.get(b"ca").and_then(|o| obj_f32(o)).unwrap_or(1.0);
+                        let ca = d.get(b"ca").and_then(obj_f32).unwrap_or(1.0);
                         out.ext_gstates.insert(name, ca.clamp(0.0, 1.0));
                     }
                 }
@@ -552,6 +552,7 @@ fn show_string(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn show_string_with_index(
     bytes: &[u8],
     op_index: usize,

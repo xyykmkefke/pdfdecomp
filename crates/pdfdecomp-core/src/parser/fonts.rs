@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use lopdf::{Dictionary, Document, Object, ObjectId};
 
@@ -62,7 +62,7 @@ pub struct ParsedFont {
     pub default_width: f32,
     pub is_cid: bool,
     pub font_bytes: Vec<u8>,
-    pub fontdue: Option<fontdue::Font>,
+    pub fontdue: OnceLock<Option<fontdue::Font>>,
     pub is_editable: bool,
     pub unicode_to_code: BTreeMap<char, Vec<u8>>,
     pub code_to_unicode: BTreeMap<Vec<u8>, String>,
@@ -77,6 +77,15 @@ pub struct ParsedFont {
 }
 
 impl ParsedFont {
+    pub fn fontdue(&self) -> Option<&fontdue::Font> {
+        if self.font_bytes.is_empty() {
+            return None;
+        }
+        self.fontdue
+            .get_or_init(|| fontdue::Font::from_bytes(self.font_bytes.as_slice(), fontdue::FontSettings::default()).ok())
+            .as_ref()
+    }
+
     pub fn decode_string(&self, bytes: &[u8]) -> Vec<DecodedGlyph> {
         let mut out = Vec::new();
         if self.is_cid {
@@ -164,7 +173,7 @@ impl ParsedFont {
         if let Some(w) = self.widths.get(&key) {
             return *w;
         }
-        if let Some(font) = &self.fontdue {
+        if let Some(font) = self.fontdue() {
             if let Some(ch) = self.decode_code(code).and_then(|s| s.chars().next()) {
                 let m = font.metrics(ch, 1000.0);
                 if m.advance_width > 0.0 {
@@ -282,7 +291,7 @@ pub fn parse_page_fonts(doc: &Document, page_id: ObjectId) -> Result<Vec<ParsedF
                     default_width: 500.0,
                     is_cid: false,
                     font_bytes: Vec::new(),
-                    fontdue: None,
+                    fontdue: OnceLock::new(),
                     is_editable: false,
                     unicode_to_code: BTreeMap::new(),
                     code_to_unicode: BTreeMap::new(),
@@ -352,11 +361,7 @@ fn parse_font(doc: &Document, resource_name: &str, dict: &Dictionary) -> Result<
         }
     }
 
-    let fontdue = if !font_bytes.is_empty() {
-        fontdue::Font::from_bytes(font_bytes.as_slice(), fontdue::FontSettings::default()).ok()
-    } else {
-        None
-    };
+    let fontdue: OnceLock<Option<fontdue::Font>> = OnceLock::new();
 
     let reverse_cmap = if !font_bytes.is_empty() {
         reverse_cmap_from_font(&font_bytes)
@@ -426,7 +431,7 @@ fn parse_font(doc: &Document, resource_name: &str, dict: &Dictionary) -> Result<
             Ok(Object::Name(n)) if n.as_slice() == b"Identity" => None,
             Ok(obj) => stream_bytes(doc, obj).map(|bytes| {
                 bytes
-                    .chunks_exact(2)
+                    .as_chunks::<2>().0.iter()
                     .map(|c| ((c[0] as u16) << 8) | c[1] as u16)
                     .collect::<Vec<u16>>()
             }),
@@ -467,16 +472,24 @@ fn parse_font(doc: &Document, resource_name: &str, dict: &Dictionary) -> Result<
             metrics.missing_width = norm(v);
         }
     }
-    if let Some(font) = &fontdue {
-        if let Some(hlm) = font.horizontal_line_metrics(1000.0) {
-            if metrics.ascent == FontMetrics::default().ascent {
-                metrics.ascent = hlm.ascent / 1000.0;
+    if !font_bytes.is_empty()
+        && (metrics.ascent == FontMetrics::default().ascent
+            || metrics.descent == FontMetrics::default().descent)
+    {
+        if let Some(font) = fontdue
+            .get_or_init(|| fontdue::Font::from_bytes(font_bytes.as_slice(), fontdue::FontSettings::default()).ok())
+            .as_ref()
+        {
+            if let Some(hlm) = font.horizontal_line_metrics(1000.0) {
+                if metrics.ascent == FontMetrics::default().ascent {
+                    metrics.ascent = hlm.ascent / 1000.0;
+                }
+                if metrics.descent == FontMetrics::default().descent {
+                    metrics.descent = hlm.descent / 1000.0;
+                }
             }
-            if metrics.descent == FontMetrics::default().descent {
-                metrics.descent = hlm.descent / 1000.0;
-            }
+            metrics.units_per_em = 1000;
         }
-        metrics.units_per_em = 1000;
     }
 
     let mut unicode_to_code = BTreeMap::new();
@@ -516,16 +529,12 @@ fn parse_font(doc: &Document, resource_name: &str, dict: &Dictionary) -> Result<
         0.5
     };
 
-    let glyph_count = fontdue
-        .as_ref()
-        .map(|f| f.horizontal_line_metrics(1000.0).map(|_| 0).unwrap_or(0))
-        .unwrap_or(0);
     let glyph_count = if !font_bytes.is_empty() {
         ttf_parser::Face::parse(&font_bytes, 0)
             .map(|f| f.number_of_glyphs() as u32)
-            .unwrap_or(glyph_count)
+            .unwrap_or(0)
     } else {
-        glyph_count
+        0
     };
 
     let is_editable = !is_type3

@@ -91,8 +91,8 @@ pub fn recognize_ascii_line(
     }
     let mut spans: Vec<(usize, usize)> = Vec::new();
     let mut start: Option<usize> = None;
-    for x in 0..cw {
-        if col_has_ink[x] {
+    for (x, &has_ink) in col_has_ink.iter().enumerate() {
+        if has_ink {
             if start.is_none() {
                 start = Some(x);
             }
@@ -177,8 +177,8 @@ pub fn recognize_ascii_line(
             let max_col = col_counts.iter().copied().max().unwrap_or(1);
             let best_split_score = best_score + 0.08;
             let mut best_split_sum = f32::MIN;
-            for m in 3..width - 3 {
-                if col_counts[m] > max_col / 2 + 1 {
+            for (m, &count) in col_counts.iter().enumerate().take(width - 3).skip(3) {
+                if count > max_col / 2 + 1 {
                     continue;
                 }
                 let split_x = s + m;
@@ -304,6 +304,7 @@ fn vertical_extent(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn best_match(
     soft: &[f32],
     cw: usize,
@@ -496,6 +497,7 @@ fn build_templates(font: &fontdue::Font, font_size: f32, tw: usize, th: usize) -
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 fn normalize_soft(
     soft: &[f32],
     stride: usize,

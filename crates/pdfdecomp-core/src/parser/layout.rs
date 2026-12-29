@@ -54,6 +54,7 @@ struct TableGrid {
     ys: Vec<f32>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn build_page_layout(
     _page_index: u32,
     media_box: &PdfRect,
@@ -105,7 +106,7 @@ pub fn build_page_layout(
                         table_glyph_indices.insert(idx);
                     }
                 }
-                let lines = group_glyphs_into_lines(&cell_glyphs);
+                let lines = group_glyphs_into_lines(cell_glyphs.iter());
                 if lines.is_empty() {
                     continue;
                 }
@@ -150,15 +151,15 @@ pub fn build_page_layout(
     }
 
     // 2. Build lines from non-table glyphs, excluding watermarks.
-    let layout_glyphs: Vec<GlyphNode> = glyphs
-        .iter()
-        .enumerate()
-        .filter(|(idx, g)| {
-            !table_glyph_indices.contains(idx) && !is_watermark_glyph(g, body_font_size)
-        })
-        .map(|(_, g)| g.clone())
-        .collect();
-    let lines = group_glyphs_into_lines(&layout_glyphs);
+    let lines = group_glyphs_into_lines(
+        glyphs
+            .iter()
+            .enumerate()
+            .filter(|(idx, g)| {
+                !table_glyph_indices.contains(idx) && !is_watermark_glyph(g, body_font_size)
+            })
+            .map(|(_, g)| g),
+    );
 
     // 3. XY-Cut column detection.
     let content_bounds = PdfRect::new(
@@ -167,14 +168,14 @@ pub fn build_page_layout(
         media_box.x1 - 18.0,
         media_box.y1 - 18.0,
     );
-    let columns = detect_columns(&lines, media_box, body_font_size);
+    let columns = detect_columns(lines, media_box, body_font_size);
     let mut column_regions: Vec<LayoutRegion> = Vec::new();
-    for (col_idx, col) in columns.iter().enumerate() {
+    for (col_idx, col) in columns.into_iter().enumerate() {
         if col.lines.is_empty() {
             continue;
         }
         let blocks = group_lines_into_blocks(
-            &col.lines,
+            col.lines,
             &col.bbox,
             operations,
             fonts,
@@ -340,11 +341,11 @@ fn is_watermark_glyph(g: &GlyphNode, body_font_size: f32) -> bool {
     false
 }
 
-fn group_glyphs_into_lines(glyphs: &[GlyphNode]) -> Vec<Line> {
-    if glyphs.is_empty() {
+fn group_glyphs_into_lines<'a>(glyphs: impl IntoIterator<Item = &'a GlyphNode>) -> Vec<Line> {
+    let mut sorted: Vec<&GlyphNode> = glyphs.into_iter().filter(|g| !g.is_space || g.bbox.width() > 0.0).collect();
+    if sorted.is_empty() {
         return Vec::new();
     }
-    let mut sorted: Vec<&GlyphNode> = glyphs.iter().filter(|g| !g.is_space || g.bbox.width() > 0.0).collect();
     sorted.sort_by(|a, b| {
         b.origin_y
             .partial_cmp(&a.origin_y)
@@ -412,7 +413,7 @@ fn group_glyphs_into_lines(glyphs: &[GlyphNode]) -> Vec<Line> {
                 .fold(PdfRect::default(), |r, g| if r.is_empty() { g.bbox } else { r.union(&g.bbox) });
             let text = reconstruct_line_text(&acc.glyphs);
             let font_size = median_f32(acc.glyphs.iter().map(|g| g.font_size_pt));
-            let font_id = most_common(acc.glyphs.iter().map(|g| g.font_id.clone())).unwrap_or_default();
+            let font_id = most_common(acc.glyphs.iter().map(|g| g.font_id.as_str())).unwrap_or_default().to_string();
             let color = most_common(acc.glyphs.iter().map(|g| g.color_rgba)).unwrap_or([0, 0, 0, 255]);
             let rotation = median_f32(acc.glyphs.iter().map(|g| g.rotation_deg));
             Some(Line {
@@ -461,7 +462,7 @@ fn is_cjk(c: char) -> bool {
     matches!(c as u32, 0x2E80..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x2FA1F | 0xFF00..=0xFFEF)
 }
 
-fn detect_columns(lines: &[Line], media_box: &PdfRect, body_font_size: f32) -> Vec<ColumnGroup> {
+fn detect_columns(lines: Vec<Line>, media_box: &PdfRect, body_font_size: f32) -> Vec<ColumnGroup> {
     if lines.is_empty() {
         return Vec::new();
     }
@@ -505,11 +506,11 @@ fn detect_columns(lines: &[Line], media_box: &PdfRect, body_font_size: f32) -> V
     }
     let mut full_width: Vec<Line> = Vec::new();
     let mut narrow: Vec<Line> = Vec::new();
-    for (line, full) in lines.iter().zip(is_full) {
+    for (line, full) in lines.into_iter().zip(is_full) {
         if full {
-            full_width.push(line.clone());
+            full_width.push(line);
         } else {
-            narrow.push(line.clone());
+            narrow.push(line);
         }
     }
     let mut groups: Vec<ColumnGroup> = Vec::new();
@@ -591,11 +592,10 @@ fn split_columns(lines: Vec<Line>, depth: usize, body_font_size: f32, out: &mut 
     let mut best_gap: Option<(f32, f32)> = None; // (width, center)
     for pair in merged.windows(2) {
         let gap = pair[1].0 - pair[0].1;
-        if gap > threshold {
-            if best_gap.map(|(w, _)| gap > w).unwrap_or(true) {
+        if gap > threshold
+            && best_gap.map(|(w, _)| gap > w).unwrap_or(true) {
                 best_gap = Some((gap, (pair[0].1 + pair[1].0) * 0.5));
             }
-        }
     }
     let Some((_, split_x)) = best_gap else {
         let bbox = lines
@@ -635,7 +635,7 @@ fn split_columns(lines: Vec<Line>, depth: usize, body_font_size: f32, out: &mut 
 }
 
 fn group_lines_into_blocks(
-    lines: &[Line],
+    lines: Vec<Line>,
     region_bbox: &PdfRect,
     operations: &[Operation],
     fonts: &BTreeMap<String, Arc<ParsedFont>>,
@@ -646,7 +646,7 @@ fn group_lines_into_blocks(
     if lines.is_empty() {
         return Vec::new();
     }
-    let mut sorted = lines.to_vec();
+    let mut sorted = lines;
     sorted.sort_by(|a, b| {
         b.bbox
             .y1
@@ -697,12 +697,12 @@ fn group_lines_into_blocks(
 
     blocks
         .into_iter()
-        .filter_map(|block_lines| {
+        .map(|block_lines| {
             let kind = classify_block(&block_lines, region_bbox, body_font_size);
             let bbox = block_lines
                 .iter()
                 .fold(PdfRect::default(), |r, l| if r.is_empty() { l.bbox } else { r.union(&l.bbox) });
-            Some(build_block(
+            build_block(
                 &block_lines,
                 kind,
                 &bbox,
@@ -712,7 +712,7 @@ fn group_lines_into_blocks(
                 body_font_size,
                 is_scanned,
                 next_id,
-            ))
+            )
         })
         .collect()
 }
@@ -737,7 +737,7 @@ fn build_block(
     }
     let all_glyphs: Vec<&GlyphNode> = lines.iter().flat_map(|l| l.glyphs.iter()).collect();
     let font_size = median_f32(all_glyphs.iter().map(|g| g.font_size_pt));
-    let primary_font_id = most_common(all_glyphs.iter().map(|g| g.font_id.clone())).unwrap_or_default();
+    let primary_font_id = most_common(all_glyphs.iter().map(|g| g.font_id.as_str())).unwrap_or_default().to_string();
     let font_resource = all_glyphs
         .iter()
         .find(|g| g.font_id == primary_font_id)
@@ -1040,9 +1040,9 @@ fn detect_tables(paths: &[VectorPath], media_box: &PdfRect) -> Vec<TableGrid> {
         }
     }
     let mut groups: HashMap<usize, Vec<Seg>> = HashMap::new();
-    for i in 0..n {
+    for (i, seg) in segs.iter().enumerate() {
         let root = find(&mut parent, i);
-        groups.entry(root).or_default().push(segs[i]);
+        groups.entry(root).or_default().push(*seg);
     }
     let mut tables = Vec::new();
     for (_, group) in groups {

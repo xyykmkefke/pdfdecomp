@@ -99,8 +99,8 @@ pub fn recognize_page_ascii(
     }
     let mut lines: Vec<(usize, usize)> = Vec::new();
     let mut start: Option<usize> = None;
-    for y in 0..h {
-        if row_ink[y] > 2 {
+    for (y, &ink) in row_ink.iter().enumerate().take(h) {
+        if ink > 2 {
             if start.is_none() {
                 start = Some(y);
             }

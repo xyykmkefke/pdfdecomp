@@ -34,6 +34,7 @@ jobs:
           python scripts/test_bridge.py
           python scripts/test_lineagefs_bridge.py
           python scripts/test_layout_onnx.py
+          python scripts/test_ocr_accuracy.py
           python scripts/test_multi_edit.py
       - name: Optional real PDF regression
         if: ${{ hashFiles('tests/real_pdfs/*.pdf') != '' }}

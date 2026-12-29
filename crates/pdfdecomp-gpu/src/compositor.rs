@@ -299,7 +299,7 @@ impl WgpuCompositor {
         } else {
             Some(self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("pdfdecomp-solid-vb"),
-                size: (input.solid.len() * std::mem::size_of::<SolidVertex>()) as u64,
+                size: std::mem::size_of_val(input.solid) as u64,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }))
@@ -312,7 +312,7 @@ impl WgpuCompositor {
         } else {
             Some(self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("pdfdecomp-tex-vb"),
-                size: (input.textured.len() * std::mem::size_of::<TexVertex>()) as u64,
+                size: std::mem::size_of_val(input.textured) as u64,
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }))
