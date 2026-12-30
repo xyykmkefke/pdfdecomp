@@ -8,7 +8,7 @@
 
 ### OCR multilingual and font coverage
 - OCR templates now include Latin-1 accented characters (ASCII preferred unless a non-ASCII match is clearly better) and filter oversized single-box noise lines; scan_01–05 remain 100%.
-- Added `tests/test_ocr_degraded.py` (low contrast/blur/JPEG-50) and `tests/test_ocr_multilingual.py` (Café/Straße/façade/naïve/œuvre), wired into CI and `verify.sh`.
+- Added `tests/test_ocr_degraded.py` (low contrast/blur/JPEG-50) and `tests/test_ocr_multilingual.py` (Café/Straße/façade/naïve/œuvre; Latin-1 sentence 100%, extended words 81–86%), wired into CI and `verify.sh`.
 - Fallback fonts now include Latin Extended-A, Greek, and Cyrillic (subset from the source Noto fonts); added `fallback_font_covers_latin_greek_cyrillic` unit test.
 
 ### Release and CI hardening

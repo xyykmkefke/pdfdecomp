@@ -284,7 +284,7 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - hayro 光栅化对样本 paper_01 的公式中一个字形显示为缺字框；根因是 fixture 字体子集缺少 μ 字形（glyph 0x0000），不是 hayro 缺陷；页面纹理失败时自动回退 Canvas2D。非嵌入标准字体与 CJK 已通过自定义回退字体解析器渲染。
 - DocLayout-YOLO 模型权重未随仓库分发（`models/*.onnx` 已忽略）；未配置 `layoutModel` 时使用启发式版面，配置后需可访问 `onnxruntime-web`（默认 jsDelivr CDN，可用 `ortUrl` 覆盖）。桌面安装包不内置 75 MB 权重，避免安装包膨胀。
 - NSIS 安装包已用最新 `packages/shell-desktop/ui` 重建（10.84 MiB）；本机静默安装/卸载/URI 拉起验证通过；仍未在干净 Windows 虚拟机做 WebView2 缺失场景测试。
-- 扫描页 OCR 为轻量模板匹配（ASCII + Latin-1 重音字符；行内 Otsu 阈值、逐行字号估计、双线性去斜、投影斜率细化、自适应模板分辨率、粘连字形拆分、i/I 点隙判别）；scan_01–05 字符准确率均为 100%（343 框；阈值 99.5%/99.5%/99.5%/99%/99%），Latin-1 测试 100%，退化扫描（低对比度/模糊/JPEG）98.5–99.7%；中文/CJK 扫描页 OCR 仍未支持（回退字体可渲染 CJK）；已修复倾斜样本中 `re`/`ro`/`ri` 合并字形误判为 `m`/`h` 的问题，并过滤超大低置信度噪声框；扫描页修补结果会以增量更新替换图像 XObject 并随 `Ctrl+S` 保存。
+- 扫描页 OCR 为轻量模板匹配（ASCII + Latin-1 重音字符；行内 Otsu 阈值、逐行字号估计、双线性去斜、投影斜率细化、自适应模板分辨率、粘连字形拆分、i/I 点隙判别）；scan_01–05 字符准确率均为 100%（343 框；阈值 99.5%/99.5%/99.5%/99%/99%），Latin-1 基础句 100%、扩展词 81–86%，退化扫描（低对比度/模糊/JPEG）98.5–99.7%；中文/CJK 扫描页 OCR 仍未支持（回退字体可渲染 CJK）；已修复倾斜样本中 `re`/`ro`/`ri` 合并字形误判为 `m`/`h` 的问题，并过滤超大低置信度噪声框；扫描页修补结果会以增量更新替换图像 XObject 并随 `Ctrl+S` 保存。
 - 溢出吸收：Tier 1 间距下限为原间距 65%；Tier 2 字号/行距按 98%/96%/94%/92% 逐级缩放；Tier 3 在编辑器显示琥珀色虚线预警与「向下顺延并提交」按钮。
 - 长文本编辑触发 Cassowary 兄弟段落顺移时，仅移动同区域文本块；跨区域（如表格）重叠由硬裁剪边界保护，空间不足时返回错误。
 - Tauri 壳已完成 `cargo check`、release 构建与 NSIS 安装包构建；预编译二进制位于 `packages/shell-desktop/dist/pdfdecomp-desktop.exe`，安装包位于 `packages/shell-desktop/dist/PdfDecomp_0.1.1_x64-setup.exe` 与 `release/`。已验证 `HKCU\Software\Classes\pdfdecomp` 注册与 `pdfdecomp://open?...` URI 拉起（进程响应、窗口标题正确）；`save_pdf` 临时目录单测通过。

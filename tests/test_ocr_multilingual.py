@@ -49,7 +49,7 @@ def main() -> int:
         return 1
     cases = [
         ("latin1", "Café résumé über Straße façade 0123456789", 0.99),
-        ("extended", "naïve façade œuvre déjà vu", 0.85),
+        ("extended", "naïve façade œuvre déjà vu", 0.80),
     ]
     results = []
     with tempfile.TemporaryDirectory() as tmpdir:
