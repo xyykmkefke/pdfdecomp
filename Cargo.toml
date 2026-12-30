@@ -34,7 +34,7 @@ wasm-bindgen = "0.2.131"
 js-sys = "0.3"
 bytemuck = { version = "1", features = ["derive"] }
 clap = { version = "4", features = ["derive"] }
-criterion = "0.5"
+criterion = "0.8"
 tempfile = "3"
 base64 = "0.22"
 wgpu = "22.1"
