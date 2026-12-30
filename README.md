@@ -261,6 +261,7 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - **第六轮 · 构建与跨平台收尾**：`build.mjs` 自动解析 `cargo`/`wasm-bindgen`/`npm`（含 Windows 系统 npm 与 `CARGO_HOME`），完整构建与 `--installer` 通过；测试跨平台选择 CLI 可执行文件名；CI 两作业通过。
 - **第七轮 · Windows CI 与安装包自动验收**：新增 `windows-core` CI 作业与 `windows-installer` 手动作业；新增 `tests/installer_smoke.py`，本地验证静默安装、快捷方式/协议/卸载项、URI 拉起、静默卸载与协议恢复共 22 项检查。
 - **第八轮 · 语料与可复现构建**：OCR 门禁扩展到 scan_01–05 全部 100%；`regression.py --skip-perf` 支持 Windows CI；新增 `tests/fetch_real_pdfs.py`（固定 URL + SHA-256）并复跑真实 PDF 10/10；单文件 HTML 支持 `SOURCE_DATE_EPOCH` 可复现时间戳；`build.mjs --help`；新增 `tests/run_browser_e2e.py` 一键浏览器 E2E（single 4/4、ONNX 5/5、bridge 4/4）；clippy 项目 crate 0 warning。
+- **第九轮 · 浏览器 E2E CI 与发布同步**：新增 `browser-e2e` 手动作业与 `tests/test_build_repro.py`（接入 `verify.sh`）；用最终源码重建 WASM/Web/HTML/NSIS，确定性 HTML 与 release 一致；`verify.sh` 通过（111.3s；50 页 parse 163.2ms / edit 3.3ms）。
 
 ## 已知限制
 

@@ -2,6 +2,12 @@
 
 ## v1.0.0 — 2026-12-29
 
+### Ninth-round browser E2E CI and release refresh
+- Added `browser-e2e` workflow_dispatch job (fetch ONNX model, full build, `tests/run_browser_e2e.py`) and `tests/test_build_repro.py` (`--help` + deterministic HTML), wired into `tests/verify.sh`.
+- Rebuilt final local release artifacts with `SOURCE_DATE_EPOCH=1700000000`: NSIS 11,367,804 B SHA-256 `f2b2f069…c10ea`; single-file HTML 19,225,789 B SHA-256 `3ca5f24d…025a2`; installer smoke 22/22; release smoke 16/16.
+- Final `tests/verify.sh`: exit 0 (111.3s); core 31/31, GPU 7/7, 31-fixture regression 31/31 (50-page parse 163.2ms / edit 3.3ms), real PDF 10/10, OCR 5/5, build reproducibility checks all true.
+- GitHub Actions remains blocked by account Billing (run `52673880724` failed before runner start with billing annotation).
+
 ### Eighth-round corpus, reproducible build, and test coverage
 - OCR accuracy gate expanded to scan_01–scan_05 (all 100%, 343 boxes; thresholds 99.5%/99.5%/99.5%/99%/99%).
 - `tests/regression.py` supports `--skip-perf` / `PDFDECOMP_SKIP_PERF=1`; Windows CI runs the full 31-fixture regression without timing gates.
