@@ -2,6 +2,10 @@
 
 ## v1.0.0 — 2026-12-29
 
+### Tenth-round macOS CI
+- Added `macos-core` job on `macos-latest` (public standard runner): qpdf + Python deps, core/GPU unit tests, release CLI/MCP build, 31-fixture regression without perf gates, OCR/ONNX/bridge/multi-edit tests.
+- Repository commits now use `xyykmkefke <xyykmkefke@users.noreply.github.com>` identity (repo-local git config set).
+
 ### Public repository release
 - Audited tracked files and full history for secrets/personal data: no real credentials; test `secret` tokens are local placeholders.
 - Rewrote history with `git-filter-repo` + mailmap: removed historical `release/` binaries and normalized author/committer identity to `Deckard <xyykmkefke@users.noreply.github.com>`; `.git` shrank from 127 MB to 13 MB with identical tree hash.

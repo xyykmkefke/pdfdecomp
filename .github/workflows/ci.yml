@@ -66,6 +66,34 @@ jobs:
           python tests/test_lineagefs_bridge.py
           python tests/test_multi_edit.py
 
+  macos-core:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install qpdf and Python test dependencies
+        run: |
+          brew install qpdf
+          python -m pip install --upgrade pip
+          pip install pymupdf numpy pillow websockets
+      - name: Core and GPU unit tests
+        run: |
+          cargo test -p pdfdecomp-core --release --lib
+          cargo test -p pdfdecomp-gpu --release
+      - name: Build release CLI and MCP server
+        run: cargo build --release -p pdfdecomp-mcp
+      - name: macOS CLI, bridge, and multi-edit tests
+        run: |
+          python tests/regression.py --skip-perf
+          python tests/test_ocr_accuracy.py
+          python tests/test_layout_onnx.py
+          python tests/test_bridge.py
+          python tests/test_lineagefs_bridge.py
+          python tests/test_multi_edit.py
+
   windows-installer:
     if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
