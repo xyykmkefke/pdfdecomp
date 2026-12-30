@@ -2,6 +2,11 @@
 
 ## v1.0.0 — 2026-12-29
 
+### Public repository release
+- Audited tracked files and full history for secrets/personal data: no real credentials; test `secret` tokens are local placeholders.
+- Rewrote history with `git-filter-repo` + mailmap: removed historical `release/` binaries and normalized author/committer identity to `Deckard <xyykmkefke@users.noreply.github.com>`; `.git` shrank from 127 MB to 13 MB with identical tree hash.
+- Recreated `xyykmkefke/pdfdecomp` as a public repository with the cleaned history (`d3571ef`); old commit objects/Actions history are no longer accessible; public standard runners restored CI.
+
 ### Ninth-round browser E2E CI and release refresh
 - Added `browser-e2e` workflow_dispatch job (fetch ONNX model, full build, `tests/run_browser_e2e.py`) and `tests/test_build_repro.py` (`--help` + deterministic HTML), wired into `tests/verify.sh`.
 - Rebuilt final local release artifacts with `SOURCE_DATE_EPOCH=1700000000`: NSIS 11,367,804 B SHA-256 `f2b2f069…c10ea`; single-file HTML 19,225,789 B SHA-256 `3ca5f24d…025a2`; installer smoke 22/22; release smoke 16/16.
