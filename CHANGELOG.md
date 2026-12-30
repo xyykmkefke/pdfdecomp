@@ -11,6 +11,7 @@
 - `build.mjs --help` documents options and environment (`CARGO_HOME`, `WASM_OPT`, `SOURCE_DATE_EPOCH`).
 - Clippy project crates back to 0 warnings (type alias in OCR candidate, test simplifications in ONNX/GPU); fmt baseline recorded (169 diffs, no bulk formatting); npm audit 0 vulnerabilities.
 - Added `tests/run_browser_e2e.py`: starts temporary HTTP server + headless Chromium/Edge with disposable profile, runs `e2e-single.mjs` (4/4), `e2e-onnx.mjs` (5/5), `e2e-bridge.mjs` (4/4), then cleans up processes/profile; skips cleanly when no browser is installed.
+- Added `browser-e2e` workflow_dispatch CI job (fetch ONNX model, full build, headless browser E2E) and `tests/test_build_repro.py` (help/env + deterministic HTML checks, wired into `tests/verify.sh` when web dist exists).
 
 ### Seventh-round Windows CI and installer smoke
 - Added `tests/installer_smoke.py`: Windows-only silent install/URI launch/uninstall smoke; backs up and restores any existing `pdfdecomp://` protocol registration, verifies install files, desktop/start-menu shortcuts and targets, protocol/uninstall registry entries, URI-launched process/window title, uninstall cleanup, and protocol restoration (22 checks).

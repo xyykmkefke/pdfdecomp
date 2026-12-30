@@ -71,6 +71,7 @@ tests/
   test_multi_edit.py     多轮增量编辑测试
   release_smoke.py       发布产物 smoke
   installer_smoke.py     Windows NSIS 安装/URI/卸载 smoke
+  test_build_repro.py    构建脚本帮助与确定性 HTML 校验
   render_compare.py      hayro vs PyMuPDF 渲染对比
   measure_memory.py      峰值内存测量
   e2e-browser.mjs        Edge CDP 端到端测试

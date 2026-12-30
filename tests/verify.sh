@@ -33,4 +33,11 @@ PYTHONIOENCODING=utf-8 python tests/test_multi_edit.py
 echo "== release smoke =="
 PYTHONIOENCODING=utf-8 python tests/release_smoke.py
 
+echo "== build reproducibility =="
+if [ -f packages/web-viewport/dist/index.html ]; then
+  PYTHONIOENCODING=utf-8 python tests/test_build_repro.py
+else
+  echo "skip: packages/web-viewport/dist/index.html missing"
+fi
+
 echo "== done =="

@@ -111,6 +111,31 @@ jobs:
       - name: Real-world PDF regression
         run: python tests/real_pdf_regression.py
 
+  browser-e2e:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install wasm-bindgen-cli and web dependencies
+        run: |
+          cargo install wasm-bindgen-cli --version 0.2.131 --locked
+          npm install --prefix packages/web-viewport
+      - name: Fetch ONNX layout model
+        run: python scripts/fetch_doclayout_model.py --sha256 fece9af02f618b603ff7921ccec6861d13e7e1f9830e091dfb7e8ad9311e5b21
+      - name: Build web, shells, and single-file HTML
+        run: node build.mjs
+      - name: Headless browser E2E (single, ONNX, bridge)
+        run: python tests/run_browser_e2e.py
+
   wasm-and-web:
     runs-on: ubuntu-latest
     steps:

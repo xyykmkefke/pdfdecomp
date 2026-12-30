@@ -15,6 +15,7 @@ PdfDecomp 的测试与验收脚本。
 | `test_multi_edit.py` | 多轮增量编辑 + `qpdf --check` |
 | `release_smoke.py` | 发布产物、WASM 体积、SHA-256 与内联检查 |
 | `installer_smoke.py` | Windows NSIS 静默安装、快捷方式/协议/URI 拉起、静默卸载与协议恢复（需干净安装状态） |
+| `test_build_repro.py` | `build.mjs --help` 与 `SOURCE_DATE_EPOCH` 确定性单文件 HTML 构建校验 |
 | `render_compare.py` | hayro vs PyMuPDF 页面渲染对比 |
 | `measure_memory.py` | 解析/编辑峰值内存测量 |
 | `run_browser_e2e.py` | 本地一键浏览器 E2E 冒烟：自动启动临时 HTTP 服务 + headless Chromium/Edge，运行 single/ONNX/bridge 三套脚本并清理 |
