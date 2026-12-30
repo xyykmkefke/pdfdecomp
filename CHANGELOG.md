@@ -4,7 +4,8 @@
 
 ### Extension E2E automation
 - Added `tests/run_extension_e2e.py`: serves `tests/fixtures`, launches headless Chromium/Edge with the unpacked extension, derives the extension id from the absolute path (with options-page discovery fallback), runs `tests/e2e-extension.mjs` (7/7), and cleans up processes/profile.
-- Wired the extension suite into the `browser-e2e` workflow_dispatch job after the editor/single/ONNX/bridge runner.
+- Wired the extension suite into the `browser-e2e` workflow_dispatch job after the editor/single/ONNX/bridge runner; CI installs Chrome for Testing because Chrome 137+ branded builds ignore `--load-extension`.
+- Extension id is derived from the unpacked path (UTF-16LE on Windows, UTF-8 elsewhere), with a CDP options-page title/DOM fallback if the derived id does not match.
 
 ### Performance gate and dependency hygiene
 - `tests/regression.py` performance gates now use the median of three benchmark runs, reducing timing-noise flakiness while keeping the <250ms parse and <15ms edit thresholds.

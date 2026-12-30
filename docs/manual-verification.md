@@ -27,7 +27,8 @@ runtime and a clean install state.
 3. Run `python tests/run_browser_e2e.py` on the target OS and confirm editor/single/
    ONNX/bridge suites pass.
 4. Run `python tests/run_extension_e2e.py` and confirm the extension redirect,
-   viewer render, options DNR toggle, and bridge config checks pass.
+   viewer render, options DNR toggle, and bridge config checks pass. On Chrome 137+
+   branded builds use Chrome for Testing/Chromium because `--load-extension` is ignored.
 
 ## LineageFS / real projects
 

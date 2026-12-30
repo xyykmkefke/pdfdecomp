@@ -39,37 +39,48 @@ def read_targets(cdp_port: int) -> list[dict]:
 
 
 def discover_extension_id(cdp_port: int, computed: str) -> str:
+    targets = read_targets(cdp_port)
     candidates: set[str] = set()
-    for target in read_targets(cdp_port):
+    for target in targets:
         url = target.get("url", "")
         if url.startswith("chrome-extension://"):
             candidates.add(url.split("/")[2])
     if computed in candidates:
         return computed
-    for candidate in sorted(candidates):
-        request = urllib.request.Request(
-            f"http://127.0.0.1:{cdp_port}/json/new?url=chrome-extension://{candidate}/options.html",
-            method="PUT",
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=5) as response:
-                created = json.load(response)
-            target_id = created.get("id")
-            time.sleep(0.8)
-            title = ""
-            for target in read_targets(cdp_port):
-                if target.get("id") == target_id:
-                    title = target.get("title", "")
-                    break
-            if target_id:
-                try:
-                    urllib.request.urlopen(f"http://127.0.0.1:{cdp_port}/json/close/{target_id}", timeout=5).read()
-                except Exception:
-                    pass
-            if "PdfDecomp" in title:
-                return candidate
-        except Exception:
-            continue
+    page = next((t for t in targets if t.get("type") == "page" and t.get("webSocketDebuggerUrl")), None)
+    if not candidates or page is None:
+        return computed
+    try:
+        from websockets.sync.client import connect
+    except ImportError:
+        return computed
+    try:
+        with connect(page["webSocketDebuggerUrl"], open_timeout=5, close_timeout=2) as ws:
+            counter = 0
+
+            def send(method: str, params: dict | None = None) -> dict:
+                nonlocal counter
+                counter += 1
+                ws.send(json.dumps({"id": counter, "method": method, "params": params or {}}))
+                while True:
+                    message = json.loads(ws.recv(timeout=10))
+                    if message.get("id") == counter:
+                        return message
+
+            send("Page.enable")
+            send("Runtime.enable")
+            for candidate in sorted(candidates):
+                send("Page.navigate", {"url": f"chrome-extension://{candidate}/options.html"})
+                time.sleep(0.8)
+                response = send(
+                    "Runtime.evaluate",
+                    {"expression": "document.title + '|' + !!document.getElementById('bridgeUrl')", "returnByValue": True},
+                )
+                value = response.get("result", {}).get("result", {}).get("value")
+                if isinstance(value, str) and "PdfDecomp" in value:
+                    return candidate
+    except Exception:
+        pass
     return computed
 
 
@@ -80,10 +91,11 @@ def main() -> int:
     parser.add_argument("--extension-id", help="override computed unpacked extension id")
     args = parser.parse_args()
 
-    browser = find_browser(args.browser)
+    browser = find_browser(args.browser or os.environ.get("CHROME_PATH"))
     if browser is None:
         print(json.dumps({"skipped": True, "reason": "no Chromium/Edge browser found"}, ensure_ascii=False, indent=2))
         return 0
+    print(f"browser: {browser}")
     if not (EXTENSION / "manifest.json").is_file():
         print(f"missing extension manifest: {EXTENSION}", file=sys.stderr)
         return 1

@@ -164,8 +164,17 @@ jobs:
         run: node build.mjs
       - name: Headless browser E2E (editor, single, ONNX, bridge)
         run: python tests/run_browser_e2e.py
+      - name: Install Chrome for Testing (unpacked extension support)
+        run: |
+          npx --yes @puppeteer/browsers install chrome@stable --path "$RUNNER_TEMP/chrome"
+          CHROME_BIN="$(find "$RUNNER_TEMP/chrome" -type f -name chrome | head -n 1)"
+          if [ -z "$CHROME_BIN" ]; then
+            echo "Chrome for Testing binary not found" >&2
+            exit 1
+          fi
+          echo "CHROME_PATH=$CHROME_BIN" >> "$GITHUB_ENV"
       - name: Headless extension E2E (redirect, viewer, DNR, bridge config)
-        run: python tests/run_extension_e2e.py
+        run: python tests/run_extension_e2e.py --browser "$CHROME_PATH"
 
   wasm-and-web:
     runs-on: ubuntu-latest
