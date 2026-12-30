@@ -67,6 +67,7 @@ const btnFit = document.getElementById('btn-fit') as HTMLButtonElement;
 const btnFitAll = document.getElementById('btn-fit-all') as HTMLButtonElement;
 const btnOcr = document.getElementById('btn-ocr') as HTMLButtonElement;
 const btnLayout = document.getElementById('btn-layout') as HTMLButtonElement;
+const btnModel = document.getElementById('btn-model') as HTMLButtonElement;
 const btnState = document.getElementById('btn-state') as HTMLButtonElement;
 const btnReset = document.getElementById('btn-reset') as HTMLButtonElement;
 
@@ -329,6 +330,25 @@ async function ensureLayoutModelConfigured(): Promise<boolean> {
   }
   toast('未配置 ONNX 模型，继续使用启发式版面');
   return false;
+}
+
+async function configureLayoutModel(): Promise<void> {
+  const current = configuredModelUrl() || '';
+  const entered = await promptText('ONNX 版面模型 URL（留空清除并使用启发式版面）', current);
+  if (entered === null) return;
+  const url = entered.trim();
+  if (url === current) return;
+  setConfiguredModelUrl(url || null);
+  layoutDetections = {};
+  layoutStatus = null;
+  layoutOverlayVisible = false;
+  btnLayout.classList.remove('active');
+  if (!url) {
+    toast('已清除 ONNX 模型，使用启发式版面');
+    return;
+  }
+  toast('已保存 ONNX 模型地址');
+  if (pages.length > 0) await runOnnxLayout(currentPageIndex());
 }
 
 async function toggleLayoutOverlay(): Promise<void> {
@@ -882,6 +902,7 @@ async function bootstrap(): Promise<void> {
     updatePageInfo();
   });
   btnLayout.addEventListener('click', () => void toggleLayoutOverlay());
+  btnModel.addEventListener('click', () => void configureLayoutModel());
   btnOcr.addEventListener('click', () => {
     const scanned = pages.find((p) => p.is_scanned_image);
     const target = scanned ? scanned.page_index : currentPageIndex();

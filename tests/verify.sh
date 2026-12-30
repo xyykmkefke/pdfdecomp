@@ -25,6 +25,9 @@ PYTHONIOENCODING=utf-8 python tests/test_layout_onnx.py
 echo "== OCR accuracy regression =="
 PYTHONIOENCODING=utf-8 python tests/test_ocr_accuracy.py
 
+echo "== OCR degraded-scan robustness =="
+PYTHONIOENCODING=utf-8 python tests/test_ocr_degraded.py
+
 echo "== bridge protocol + multi-edit =="
 PYTHONIOENCODING=utf-8 python tests/test_bridge.py
 PYTHONIOENCODING=utf-8 python tests/test_lineagefs_bridge.py

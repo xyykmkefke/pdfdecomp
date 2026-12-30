@@ -42,10 +42,12 @@ runtime and a clean install state.
 1. Run `python scripts/fetch_doclayout_model.py --sha256 fece9af02f618b603ff7921ccec6861d13e7e1f9830e091dfb7e8ad9311e5b21`.
 2. Rebuild web assets (`node build.mjs --skip-wasm`) and confirm the layout overlay uses
    the ONNX model (`layoutStatus.used=true`); remove the model to verify heuristic fallback.
-3. Without a `layoutModel` query parameter, click 版面 and enter the model URL in the prompt;
-   confirm the URL is stored in `localStorage` and reused after a reload.
+3. Without a `layoutModel` query parameter, click 模型 (or 版面) and enter the model URL in
+   the prompt; confirm the URL is stored in `localStorage` and reused after a reload.
 
 ## Release verification
 
 1. Confirm `release/SHA256SUMS.txt` matches downloaded release assets.
 2. Run `python tests/release_smoke.py` and `python tests/installer_smoke.py` (Windows).
+3. Run `python tests/verify_release_assets.py --tag v0.1.0` to re-download and verify the
+   published GitHub Release assets against `SHA256SUMS.txt`.

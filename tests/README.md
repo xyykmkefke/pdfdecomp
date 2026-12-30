@@ -9,6 +9,7 @@ PdfDecomp 的测试与验收脚本。
 | `fetch_real_pdfs.py` | 按固定 URL + SHA-256 下载真实 PDF 语料到忽略目录 `tests/real_pdfs/`（`--check` 只校验） |
 | `real_pdf_regression.py` | 真实公开 PDF 回归（需先运行 `fetch_real_pdfs.py`，语料不入 git） |
 | `test_ocr_accuracy.py` | 扫描页 OCR 字符准确率门禁（scan_01–05 100%） |
+| `test_ocr_degraded.py` | 退化扫描件 OCR 鲁棒性（低对比度/模糊/JPEG 压缩） |
 | `test_layout_onnx.py` | DocLayout-YOLO 输出解码离线回归 |
 | `test_bridge.py` | 本地 WebSocket 桥协议测试 |
 | `test_lineagefs_bridge.py` | LineageFS 只读桥接测试（`--write` 可写隔离数据根） |
@@ -20,6 +21,7 @@ PdfDecomp 的测试与验收脚本。
 | `measure_memory.py` | 解析/编辑峰值内存测量 |
 | `run_browser_e2e.py` | 本地一键浏览器 E2E 冒烟：自动启动临时 HTTP 服务 + headless Chromium/Edge，运行 editor/single/ONNX/bridge 四套脚本并清理 |
 | `run_extension_e2e.py` | 本地一键扩展 E2E 冒烟：headless 加载未打包扩展、解析扩展 ID、运行重定向/viewer/DNR/bridge 配置检查并清理 |
+| `verify_release_assets.py` | 校验已发布 GitHub Release 的资产下载 SHA-256 与 `SHA256SUMS.txt`/API digest 一致 |
 | `e2e-browser.mjs` | Edge CDP 浏览器端到端（编辑、重排、Portal、保存） |
 | `e2e-onnx.mjs` | ONNX 版面 E2E（23 框、overlay、PNG） |
 | `e2e-single.mjs` | 单文件 HTML `file://` 打开与状态导出 |

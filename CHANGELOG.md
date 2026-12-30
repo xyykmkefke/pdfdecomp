@@ -13,7 +13,9 @@
 - Added weekly/manual `.github/workflows/audit.yml` running `cargo audit` and `npm audit --audit-level=high`; local runs report 0 vulnerabilities (2 allowed unmaintained warnings: `paste`, `ttf-parser`) and 0 npm vulnerabilities.
 
 ### Product polish
-- ONNX layout UX: the web viewport now prompts for a model URL when 版面 is clicked without a configured model, persists it in `localStorage`, and resets the cached ORT session when changed; query/extension settings still take precedence.
+- ONNX layout UX: added a 模型 button to set/clear the model URL at any time; clicking 版面 without a configured model also prompts, persists the URL in `localStorage`, and resets the cached ORT session when changed; query/extension settings still take precedence.
+- Release hardening: pinned Chrome for Testing to 159.0.8154.112 in `browser-e2e`, installed the SHA-256-verified binaryen/wasm-opt in `windows-installer`, and added `tests/verify_release_assets.py` to re-download and verify published Release assets against `SHA256SUMS.txt` in the release workflow.
+- OCR robustness: added `tests/test_ocr_degraded.py` covering low-contrast, Gaussian-blurred, and JPEG-50 scans (accuracy 99.13–99.42%, wired into Linux/Windows/macOS CI and `verify.sh`).
 
 ## v1.0.0 — 2026-12-29
 

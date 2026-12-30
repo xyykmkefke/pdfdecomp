@@ -65,6 +65,7 @@ tests/
   real_pdf_regression.py 10 份真实 PDF 兼容性回归
   fetch_real_pdfs.py     按固定 URL + SHA-256 下载真实 PDF 语料
   test_ocr_accuracy.py   扫描页 OCR 准确率门禁
+  test_ocr_degraded.py   退化扫描件 OCR 鲁棒性（低对比度/模糊/JPEG）
   test_layout_onnx.py    ONNX 输出解码离线回归
   test_bridge.py         本地 WebSocket 桥协议测试
   test_lineagefs_bridge.py LineageFS 桥接测试（只读/隔离写）
@@ -77,6 +78,7 @@ tests/
   e2e-browser.mjs        Edge CDP 端到端测试
   run_browser_e2e.py     本地一键浏览器 E2E 冒烟（editor/single/ONNX/bridge）
   run_extension_e2e.py   本地一键扩展 E2E 冒烟（headless 加载扩展/重定向/选项页）
+  verify_release_assets.py 校验已发布 GitHub Release 资产与 SHA256SUMS 一致
   e2e-onnx.mjs           ONNX 版面 E2E（23 框/overlay/PNG）
   e2e-single.mjs         单文件 HTML E2E（file:// + 状态导出）
   e2e-extension.mjs      Edge 扩展 E2E（重定向/DNR 开关/bridge 配置）
@@ -165,7 +167,7 @@ http://127.0.0.1:4173/?bridge=ws://127.0.0.1:60341/bridge&token=<token>&uri=line
 
 ### 2.2 可选 DocLayout-YOLO ONNX
 
-默认使用启发式版面；配置 `?layoutModel=./models/doclayout-yolo.onnx`（可选 `&ortUrl=...`）、扩展选项中的 `layoutModel`，或直接在界面点击「版面」并按提示输入模型 URL（保存到 localStorage，跨刷新复用）后，浏览器用 `onnxruntime-web` 运行 DocLayout-YOLO，WASM 负责 letterbox 预处理、YOLO 输出解码、NMS 与页面坐标映射；模型/运行时不可用时自动回退启发式版面。详见 `models/README.md`。
+默认使用启发式版面；配置 `?layoutModel=./models/doclayout-yolo.onnx`（可选 `&ortUrl=...`）、扩展选项中的 `layoutModel`，或点击界面「模型」按钮设置模型 URL（保存到 localStorage，跨刷新复用；留空清除），未配置时点击「版面」也会提示输入。配置后浏览器用 `onnxruntime-web` 运行 DocLayout-YOLO，WASM 负责 letterbox 预处理、YOLO 输出解码、NMS 与页面坐标映射；模型/运行时不可用时自动回退启发式版面。详见 `models/README.md`。
 
 ### 3. Edge 扩展
 
