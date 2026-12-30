@@ -26,7 +26,7 @@ jobs:
 
           run_id = os.environ["RUN_ID"]
           raw = subprocess.check_output(
-              ["gh", "run", "view", run_id, "--json", "attempt,jobs,conclusion"],
+              ["gh", "run", "view", "-R", os.environ["GITHUB_REPOSITORY"], run_id, "--json", "attempt,jobs,conclusion"],
               text=True,
           )
           data = json.loads(raw)
@@ -39,6 +39,6 @@ jobs:
           if attempt >= 3 or not cancelled or failed:
               print("skip automatic retry")
               raise SystemExit(0)
-          subprocess.run(["gh", "run", "rerun", run_id, "--failed"], check=True)
+          subprocess.run(["gh", "run", "rerun", "-R", os.environ["GITHUB_REPOSITORY"], run_id, "--failed"], check=True)
           print("triggered bounded automatic rerun for cancelled jobs")
           PY

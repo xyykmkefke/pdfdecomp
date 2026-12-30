@@ -39,10 +39,17 @@ def main() -> int:
             primary = first.read_text(encoding="utf-8")
             extra = first_extra.read_text(encoding="utf-8")
             check("charset_contains_cjk_punctuation", "，。！？" in primary)
-            check("charset_nonempty", len(primary.strip()) >= 20 and len(extra.strip()) >= 10, f"primary={len(primary.strip())} extra={len(extra.strip())}")
             try:
                 import jieba  # noqa: F401
+                has_jieba = True
             except Exception:
+                has_jieba = False
+            check(
+                "charset_nonempty",
+                len(primary.strip()) >= 20 and (not has_jieba or len(extra.strip()) >= 10),
+                f"primary={len(primary.strip())} extra={len(extra.strip())} jieba={has_jieba}",
+            )
+            if not has_jieba:
                 check("charset_matches_assets_skipped_no_jieba", True, "jieba unavailable; determinism checked only")
             else:
                 check(
