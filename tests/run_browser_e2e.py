@@ -67,6 +67,19 @@ def wait_http(url: str, timeout: float = 20.0) -> bool:
     return False
 
 
+def write_cjk_sample(path: Path) -> bool:
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except Exception:
+        return False
+    font = ImageFont.truetype(str(ROOT / "assets" / "fallback-sans.ttf"), 48)
+    image = Image.new("RGB", (1400, 120), (248, 246, 240))
+    ImageDraw.Draw(image).text((40, 30), "这是一段中文识别样例，包含标点符号。", font=font, fill=(30, 30, 35))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image.save(path)
+    return True
+
+
 def stop_process(proc: subprocess.Popen | None) -> None:
     if proc is None or proc.poll() is not None:
         return
@@ -86,6 +99,8 @@ def main() -> int:
     parser.add_argument("--cdp-port", type=int, default=9225)
     parser.add_argument("--skip-editor", action="store_true")
     parser.add_argument("--skip-onnx", action="store_true")
+    parser.add_argument("--skip-ocr-cjk", action="store_true")
+    parser.add_argument("--skip-ocr-scan", action="store_true")
     parser.add_argument("--skip-bridge", action="store_true")
     args = parser.parse_args()
 
@@ -140,6 +155,14 @@ def main() -> int:
             suites.append(("e2e-onnx", ["node", "tests/e2e-onnx.mjs", str(args.cdp_port), base_url]))
         elif not args.skip_onnx:
             results.append({"suite": "e2e-onnx", "ok": True, "skipped": True, "reason": "model missing in dist"})
+        if not args.skip_ocr_cjk:
+            cjk_png = ROOT / "tests" / "e2e_out" / "ocr_cjk_sample.png"
+            if write_cjk_sample(cjk_png):
+                suites.append(("e2e-ocr-cjk", ["node", "tests/e2e-ocr-cjk.mjs", str(args.cdp_port), base_url, str(cjk_png)]))
+            else:
+                results.append({"suite": "e2e-ocr-cjk", "ok": True, "skipped": True, "reason": "Pillow unavailable"})
+        if not args.skip_ocr_scan:
+            suites.append(("e2e-ocr-scan", ["node", "tests/e2e-ocr-scan.mjs", str(args.cdp_port), base_url]))
         if not args.skip_bridge:
             suites.append(("e2e-bridge", ["node", "tests/e2e-bridge.mjs", str(args.cdp_port), base_url, str(bridge_port)]))
 

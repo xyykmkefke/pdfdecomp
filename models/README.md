@@ -62,7 +62,9 @@ Built-in downloads verify the SHA-256 above before use, cache bytes in Cache
 Storage (`pdfdecomp-layout-model-v1`), and report download progress in the status
 pill. Missing/invalid models fall back to heuristic layout with the reason shown
 in the status tooltip (`ONNX 回退`); `tests/e2e-onnx.mjs` covers progress,
-success, and a 404 failure. The runtime (`onnxruntime-web`) still loads from the
+success, source label, cache hit, malformed-model fallback, and a 404 failure.
+The status pill/toast/tooltip show the source label (`ModelScope`/`HuggingFace`
+or the local filename). The runtime (`onnxruntime-web`) still loads from the
 jsDelivr CDN by default unless `ortUrl` is provided.
 
 ## Class order

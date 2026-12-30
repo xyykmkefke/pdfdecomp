@@ -368,6 +368,19 @@ export class SpatialRenderer {
     this.dirty = true;
   }
 
+  getOcrLayer(): { pageIndex: number; imageWidth: number; imageHeight: number; boxes: OcrBox[] } | null {
+    return this.ocrLayer ? { ...this.ocrLayer } : null;
+  }
+
+  getOcrBoxScreenRect(box: OcrBox): { x: number; y: number; w: number; h: number } | null {
+    if (!this.ocrLayer) return null;
+    const r = this.ocrBoxDisplayRect(box);
+    if (!r) return null;
+    const a = this.displayToScreen(this.ocrLayer.pageIndex, r.x0, r.y0);
+    const b = this.displayToScreen(this.ocrLayer.pageIndex, r.x1, r.y1);
+    return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
+  }
+
   private linkSourcePage(link: SemanticLink): number {
     const block = this.blocks.find((b) => b.block_id === link.source_block_id);
     return block ? block.page_index : 0;

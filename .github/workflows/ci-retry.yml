@@ -1,0 +1,44 @@
+name: CI Retry
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry-cancelled:
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rerun cancelled-only jobs (bounded)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import subprocess
+
+          run_id = os.environ["RUN_ID"]
+          raw = subprocess.check_output(
+              ["gh", "run", "view", run_id, "--json", "attempt,jobs,conclusion"],
+              text=True,
+          )
+          data = json.loads(raw)
+          attempt = int(data.get("attempt") or 1)
+          jobs = data.get("jobs") or []
+          conclusions = [str(job.get("conclusion") or "") for job in jobs]
+          cancelled = any(c == "cancelled" for c in conclusions)
+          failed = any(c in {"failure", "timed_out", "startup_failure", "action_required"} for c in conclusions)
+          print(f"run={run_id} attempt={attempt} cancelled={cancelled} failed={failed}")
+          if attempt >= 3 or not cancelled or failed:
+              print("skip automatic retry")
+              raise SystemExit(0)
+          subprocess.run(["gh", "run", "rerun", run_id, "--failed"], check=True)
+          print("triggered bounded automatic rerun for cancelled jobs")
+          PY

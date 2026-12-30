@@ -38,6 +38,7 @@ jobs:
           python tests/test_ocr_degraded.py
           python tests/test_ocr_multilingual.py
           python tests/test_ocr_cjk.py
+          python tests/test_tooling.py
           python tests/test_multi_edit.py
       - name: Optional real PDF regression
         if: ${{ hashFiles('tests/real_pdfs/*.pdf') != '' }}
@@ -67,6 +68,7 @@ jobs:
           python tests/test_ocr_degraded.py
           python tests/test_ocr_multilingual.py
           python tests/test_ocr_cjk.py
+          python tests/test_tooling.py
           python tests/test_layout_onnx.py
           python tests/test_bridge.py
           python tests/test_lineagefs_bridge.py
@@ -98,6 +100,7 @@ jobs:
           python tests/test_ocr_degraded.py
           python tests/test_ocr_multilingual.py
           python tests/test_ocr_cjk.py
+          python tests/test_tooling.py
           python tests/test_layout_onnx.py
           python tests/test_bridge.py
           python tests/test_lineagefs_bridge.py
@@ -171,7 +174,7 @@ jobs:
         run: |
           cargo install wasm-bindgen-cli --version 0.2.131 --locked
           npm install --prefix packages/web-viewport
-          python -m pip install websockets
+          python -m pip install websockets pillow
       - name: Fetch ONNX layout model
         run: python scripts/fetch_doclayout_model.py --sha256 fece9af02f618b603ff7921ccec6861d13e7e1f9830e091dfb7e8ad9311e5b21
       - name: Build web, shells, and single-file HTML

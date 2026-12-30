@@ -2920,7 +2920,7 @@ dependencies = [
 
 [[package]]
 name = "pdfdecomp-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "allsorts",
  "cassowary",
@@ -2944,7 +2944,7 @@ dependencies = [
 
 [[package]]
 name = "pdfdecomp-desktop"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "pdfdecomp-core",

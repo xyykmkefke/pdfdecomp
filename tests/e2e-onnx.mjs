@@ -72,12 +72,43 @@ try {
   const overlay = await evalJs(`(() => { const c = document.getElementById('layout-overlay'); if (!c) return null; const ctx = c.getContext('2d'); const d = ctx.getImageData(0,0,c.width,c.height).data; let n=0; for (let i=3;i<d.length;i+=4) if (d[i]>0) n++; return {w:c.width,h:c.height,alphaPixels:n}; })()`);
   check('overlay drawn', !!overlay && overlay.alphaPixels > 0, JSON.stringify(overlay));
   const progressEvents = await evalJs(`window.__pdfdecomp.state().layoutProgressEvents || []`);
-  const progressSeen = progressEvents.some((t) => /ONNX (加载运行时|模型下载|校验 SHA-256|初始化会话|检测版面)/.test(t));
+  const progressSeen = progressEvents.some((t) => /ONNX (加载运行时|模型下载|校验 SHA-256|初始化会话|检测版面|模型缓存命中)/.test(t));
   check('onnx progress status', progressSeen, progressEvents.join(' | ').slice(0, 320));
   const finalStatus = await evalJs(`document.getElementById('status')?.textContent || ''`);
   check('onnx final status pill', /ONNX \d+ 区域/.test(finalStatus), finalStatus);
+  const sourceState = await evalJs(`(() => ({ status: window.__pdfdecomp.state().layoutStatus, title: document.getElementById('status')?.title || '', toast: document.getElementById('toast')?.textContent || '' }))()`);
+  check('onnx source label', !!sourceState.status?.source && sourceState.toast.includes('doclayout_yolo_docstructbench_imgsz1024.onnx') && sourceState.title.includes('doclayout_yolo_docstructbench_imgsz1024.onnx'), JSON.stringify(sourceState));
   const shot = await send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(outDir, '15-onnx-final.png'), Buffer.from(shot.data, 'base64'));
+
+  await send('Page.navigate', { url });
+  let cachedSummary = null;
+  for (let i = 0; i < 120; i++) {
+    await sleep(250);
+    cachedSummary = await evalJs(`window.__pdfdecomp && window.__pdfdecomp.state().summary`).catch(() => null);
+    if (cachedSummary?.page_count) break;
+  }
+  let cachedStatus = null;
+  for (let i = 0; i < 120; i++) {
+    cachedStatus = await evalJs(`window.__pdfdecomp.state().layoutStatus || null`).catch(() => null);
+    if (cachedStatus && (cachedStatus.used || cachedStatus.reason)) break;
+    await sleep(250);
+  }
+  const cachedEvents = await evalJs(`window.__pdfdecomp.state().layoutProgressEvents || []`);
+  check('onnx cache hit', cachedStatus?.used === true && cachedEvents.some((t) => t.includes('模型缓存命中')), JSON.stringify({ status: cachedStatus, events: cachedEvents }));
+
+  const brokenPath = path.resolve('packages', 'web-viewport', 'dist', 'models', 'broken-model.onnx');
+  fs.mkdirSync(path.dirname(brokenPath), { recursive: true });
+  fs.writeFileSync(brokenPath, 'not an onnx model');
+  await send('Page.navigate', { url: `${baseUrl}/?src=/sample.pdf&layoutModel=${encodeURIComponent('/models/broken-model.onnx')}` });
+  let brokenStatus = null;
+  for (let i = 0; i < 120; i++) {
+    await sleep(250);
+    brokenStatus = await evalJs(`window.__pdfdecomp?.state().layoutStatus || null`).catch(() => null);
+    if (brokenStatus && (brokenStatus.used || brokenStatus.reason)) break;
+  }
+  check('onnx malformed model falls back', brokenStatus?.used === false && !!brokenStatus?.reason, JSON.stringify(brokenStatus));
+  fs.rmSync(brokenPath, { force: true });
 
   await send('Page.navigate', { url: `${baseUrl}/?src=/sample.pdf&layoutModel=${encodeURIComponent('/models/missing-model.onnx')}` });
   let failSummary = null;

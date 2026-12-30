@@ -97,7 +97,7 @@ let toastTimer = 0;
 let ocrState: { pageIndex: number; png: Uint8Array; bitmap: ImageBitmap } | null = null;
 let localFontsReady = false;
 let layoutDetections: Record<number, LayoutDetection[]> = {};
-let layoutStatus: { used: boolean; reason?: string } | null = null;
+let layoutStatus: { used: boolean; reason?: string; source?: string } | null = null;
 let layoutOverlayVisible = false;
 let layoutProgress = '';
 let layoutProgressEvents: string[] = [];
@@ -201,12 +201,13 @@ function updateStatus(): void {
     parts.push(layoutProgress);
   } else if (layoutStatus?.used) {
     const count = Object.values(layoutDetections).reduce((n, list) => n + list.length, 0);
-    parts.push(`ONNX ${count} 区域`);
+    const source = layoutSourceLabel(layoutStatus.source);
+    parts.push(`ONNX ${count} 区域${source ? ` · ${source}` : ''}`);
   } else if (layoutStatus?.reason && configuredModelUrl()) {
     parts.push('ONNX 回退');
   }
   if (fps > 0) parts.push(`${fps} fps`);
-  statusEl.title = layoutStatus?.reason || '';
+  statusEl.title = layoutStatus?.reason || (layoutStatus?.source ? `来源：${layoutSourceLabel(layoutStatus.source)}` : '');
   setStatus(parts.join(' · '));
 }
 
@@ -385,6 +386,14 @@ async function toggleLayoutOverlay(): Promise<void> {
   btnLayout.classList.toggle('active', layoutOverlayVisible);
 }
 
+function layoutSourceLabel(url?: string): string {
+  if (!url) return '';
+  if (url.includes('modelscope.cn')) return 'ModelScope';
+  if (url.includes('huggingface.co')) return 'HuggingFace';
+  const clean = url.split(/[?#]/)[0];
+  return clean.split(/[\\/]/).pop() || url;
+}
+
 function progressText(progress: LayoutProgress): string {
   if (progress.stage === 'runtime') return 'ONNX 加载运行时…';
   if (progress.stage === 'cache') return 'ONNX 模型缓存命中';
@@ -427,7 +436,7 @@ async function runOnnxLayout(pageIndex = 0): Promise<LayoutDetection[]> {
     layoutProgress = '';
   }
   layoutDetections[pageIndex] = result.detections;
-  layoutStatus = { used: result.used, reason: result.reason };
+  layoutStatus = { used: result.used, reason: result.reason, source: result.source };
   updateStatus();
   if (result.used) {
     try {
@@ -438,7 +447,8 @@ async function runOnnxLayout(pageIndex = 0): Promise<LayoutDetection[]> {
     }
     layoutOverlayVisible = true;
     btnLayout.classList.add('active');
-    toast(`DocLayout-YOLO：第 ${pageIndex + 1} 页识别到 ${result.detections.length} 个版面区域`);
+    const source = layoutSourceLabel(result.source);
+    toast(`DocLayout-YOLO：第 ${pageIndex + 1} 页识别到 ${result.detections.length} 个版面区域${source ? ` · ${source}` : ''}`);
   } else if (result.reason) {
     console.info(`DocLayout-YOLO fallback: ${result.reason}`);
   }
@@ -833,6 +843,8 @@ async function bootstrap(): Promise<void> {
     saveLineage,
     reconnectBridge,
     detectLayout: runOnnxLayout,
+    ocrLayer: () => renderer.getOcrLayer(),
+    ocrBoxRect: (box: OcrBox) => renderer.getOcrBoxScreenRect(box),
     toggleLayoutOverlay,
     wasm,
   };

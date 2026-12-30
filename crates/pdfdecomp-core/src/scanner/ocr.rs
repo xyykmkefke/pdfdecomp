@@ -3,9 +3,10 @@ use image::{Rgb, RgbImage};
 use crate::error::{PdfDecompError, Result};
 
 type SplitCandidate = (f32, f32, usize, char, char, usize, usize, usize, usize);
-type GlyphTemplate = (char, Vec<f32>, f32, f32, f32);
+type GlyphTemplate = (char, Vec<f32>, f32, f32, f32, f32);
 
 const CJK_OCR_CHARS: &str = include_str!("../../../../assets/ocr-cjk.txt");
+const CJK_EXTRA_CHARS: &str = include_str!("../../../../assets/ocr-cjk-extra.txt");
 const CJK_TW: usize = 32;
 const CJK_TH: usize = 40;
 const LATIN_ACCEPT_SCORE: f32 = 0.72;
@@ -33,7 +34,20 @@ impl OcrBox {
     }
 }
 
-/// Lightweight ASCII OCR for clean scanned lines. It segments glyphs by vertical
+#[derive(Default)]
+pub(crate) struct GlyphTemplateCache {
+    key: (i32, usize, usize),
+    templates: Vec<GlyphTemplate>,
+}
+
+#[derive(Default)]
+pub(crate) struct OcrTemplateCache {
+    latin: GlyphTemplateCache,
+    cjk: GlyphTemplateCache,
+    cjk_extra: GlyphTemplateCache,
+}
+
+/// Lightweight ASCII/CJK OCR for clean scanned lines. It segments glyphs by vertical
 /// projection, deskews each line, and matches normalized soft bitmaps against
 /// templates rasterized from the bundled fallback font.
 pub fn recognize_ascii_line(
@@ -41,6 +55,17 @@ pub fn recognize_ascii_line(
     region: (u32, u32, u32, u32),
     font_bytes: &[u8],
     font_size: f32,
+) -> Result<Vec<OcrBox>> {
+    let mut cache = OcrTemplateCache::default();
+    recognize_ascii_line_with_cache(image, region, font_bytes, font_size, &mut cache)
+}
+
+pub(crate) fn recognize_ascii_line_with_cache(
+    image: &RgbImage,
+    region: (u32, u32, u32, u32),
+    font_bytes: &[u8],
+    font_size: f32,
+    template_cache: &mut OcrTemplateCache,
 ) -> Result<Vec<OcrBox>> {
     let (x0, y0, x1, y1) = region;
     let x1 = x1.min(image.width());
@@ -157,8 +182,16 @@ pub fn recognize_ascii_line(
         font_size.max(8.0)
     };
     let (tw, th) = if slope.abs() > 0.01 { (28usize, 36usize) } else { (20usize, 28usize) };
-    let templates = build_templates(&font, line_font_size, tw, th);
-    let mut cjk_templates: Option<Vec<GlyphTemplate>> = None;
+    let cjk_key = (line_font_size * 10.0).round() as i32;
+    let latin_cache = &mut template_cache.latin;
+    let cjk_cache = &mut template_cache.cjk;
+    let cjk_extra_cache = &mut template_cache.cjk_extra;
+    let latin_key = (cjk_key, tw, th);
+    if latin_cache.key != latin_key || latin_cache.templates.is_empty() {
+        latin_cache.key = latin_key;
+        latin_cache.templates = build_templates(&font, line_font_size, tw, th);
+    }
+    let templates = &latin_cache.templates;
     let max_merge_width = (line_font_size * 1.18).max(12.0);
     let max_merge_gap = (line_font_size * 0.45).max(4.0);
     let n = glyph_spans.len();
@@ -196,17 +229,20 @@ pub fn recognize_ascii_line(
                 gy1,
                 baseline,
                 line_font_size,
-                &templates,
+                templates,
                 tw,
                 th,
             );
             let mut cjk_best = false;
             let aspect = width as f32 / (gy1 - gy0).max(1) as f32;
             if best_score < LATIN_ACCEPT_SCORE && (0.15..=12.0).contains(&aspect) {
-                let cjk = cjk_templates.get_or_insert_with(|| {
-                    build_cjk_templates(&font, line_font_size, CJK_TW, CJK_TH)
-                });
-                let (cjk_ch, cjk_score) = best_match(
+                let cjk_cache_key = (cjk_key, CJK_TW, CJK_TH);
+                if cjk_cache.key != cjk_cache_key || cjk_cache.templates.is_empty() {
+                    cjk_cache.key = cjk_cache_key;
+                    cjk_cache.templates = build_cjk_templates(&font, line_font_size, CJK_TW, CJK_TH);
+                }
+                let cjk = &cjk_cache.templates;
+                let (mut cjk_ch, mut cjk_score) = best_match(
                     &soft_d,
                     cw,
                     s,
@@ -219,6 +255,35 @@ pub fn recognize_ascii_line(
                     CJK_TW,
                     CJK_TH,
                 );
+                if cjk_score < 0.75
+                    && (0.55..=1.35).contains(&aspect)
+                    && width as f32 >= line_font_size * 0.6
+                {
+                    let cjk_extra_key = (cjk_key, CJK_TW, CJK_TH);
+                    if cjk_extra_cache.key != cjk_extra_key || cjk_extra_cache.templates.is_empty() {
+                        cjk_extra_cache.key = cjk_extra_key;
+                        cjk_extra_cache.templates =
+                            build_cjk_extra_templates(&font, line_font_size, CJK_TW, CJK_TH);
+                    }
+                    let extra = &cjk_extra_cache.templates;
+                    let (extra_ch, extra_score) = best_match(
+                        &soft_d,
+                        cw,
+                        s,
+                        e,
+                        gy0,
+                        gy1,
+                        baseline,
+                        line_font_size,
+                        extra,
+                        CJK_TW,
+                        CJK_TH,
+                    );
+                    if extra_score > cjk_score {
+                        cjk_ch = extra_ch;
+                        cjk_score = extra_score;
+                    }
+                }
                 if cjk_score >= CJK_MIN_SCORE && cjk_score > best_score + 0.06 {
                     best_ch = cjk_ch;
                     best_score = cjk_score;
@@ -282,7 +347,7 @@ pub fn recognize_ascii_line(
                     lgy1,
                     baseline,
                     line_font_size,
-                    &templates,
+                    templates,
                     tw,
                     th,
                 );
@@ -295,7 +360,7 @@ pub fn recognize_ascii_line(
                     rgy1,
                     baseline,
                     line_font_size,
-                    &templates,
+                    templates,
                     tw,
                     th,
                 );
@@ -438,7 +503,7 @@ fn best_match(
     gy1: usize,
     baseline: f32,
     line_font_size: f32,
-    templates: &[(char, Vec<f32>, f32, f32, f32)],
+    templates: &[GlyphTemplate],
     tw: usize,
     th: usize,
 ) -> (char, f32) {
@@ -446,11 +511,25 @@ fn best_match(
     let aspect = (e - s) as f32 / (gy1 - gy0).max(1) as f32;
     let above_ratio = (baseline - gy0 as f32).max(0.0) / line_font_size.max(1.0);
     let below_ratio = (gy1 as f32 - baseline).max(0.0) / line_font_size.max(1.0);
+    let bitmap_norm_sq: f32 = bitmap.iter().map(|v| v * v).sum();
+    let bitmap_inv_norm = if bitmap_norm_sq > 1e-12 {
+        bitmap_norm_sq.sqrt().recip()
+    } else {
+        0.0
+    };
     let mut best_ch = '?';
     let mut best_score = f32::MIN;
     let mut best_ascii = ('?', f32::MIN);
-    for (c, tmpl, tmpl_aspect, top_ratio, below_tmpl) in templates {
-        let corr = correlation(&bitmap, tmpl);
+    for (c, tmpl, tmpl_aspect, top_ratio, below_tmpl, tmpl_inv_norm) in templates {
+        let corr = if bitmap_inv_norm > 0.0 && *tmpl_inv_norm > 0.0 {
+            let mut dot = 0.0f32;
+            for i in 0..bitmap.len() {
+                dot += bitmap[i] * tmpl[i];
+            }
+            dot * bitmap_inv_norm * tmpl_inv_norm
+        } else {
+            0.0
+        };
         let aspect_penalty = 0.12 * ((aspect / tmpl_aspect).ln().abs()).min(1.5);
         let vertical_penalty =
             0.70 * ((above_ratio - top_ratio).abs() + (below_ratio - below_tmpl).abs());
@@ -611,7 +690,21 @@ fn build_templates(font: &fontdue::Font, font_size: f32, tw: usize, th: usize) -
 }
 
 fn build_cjk_templates(font: &fontdue::Font, font_size: f32, tw: usize, th: usize) -> Vec<GlyphTemplate> {
-    let chars: Vec<char> = CJK_OCR_CHARS.chars().filter(|ch| !ch.is_whitespace()).collect();
+    build_cjk_templates_from(font, font_size, tw, th, CJK_OCR_CHARS)
+}
+
+fn build_cjk_extra_templates(font: &fontdue::Font, font_size: f32, tw: usize, th: usize) -> Vec<GlyphTemplate> {
+    build_cjk_templates_from(font, font_size, tw, th, CJK_EXTRA_CHARS)
+}
+
+fn build_cjk_templates_from(
+    font: &fontdue::Font,
+    font_size: f32,
+    tw: usize,
+    th: usize,
+    source: &str,
+) -> Vec<GlyphTemplate> {
+    let chars: Vec<char> = source.chars().filter(|ch| !ch.is_whitespace()).collect();
     build_glyph_templates(font, font_size, tw, th, &chars)
 }
 
@@ -637,11 +730,13 @@ fn build_glyph_templates(
                 soft[i] = b as f32 / 255.0;
             }
             let norm = normalize_soft(&soft, w, 0, 0, w, h, tw, th);
+            let norm_sq: f32 = norm.iter().map(|v| v * v).sum();
+            let inv_norm = if norm_sq > 1e-12 { norm_sq.sqrt().recip() } else { 0.0 };
             let top = (metrics.ymin + metrics.height as i32) as f32;
             let bottom = metrics.ymin as f32;
             let top_ratio = top / size;
             let below_ratio = (-bottom).max(0.0) / size;
-            out.push((ch, norm, w as f32 / h.max(1) as f32, top_ratio, below_ratio));
+            out.push((ch, norm, w as f32 / h.max(1) as f32, top_ratio, below_ratio, inv_norm));
         }
     }
     out
@@ -689,23 +784,6 @@ fn normalize_soft(
         }
     }
     out
-}
-
-fn correlation(a: &[f32], b: &[f32]) -> f32 {
-    let n = a.len().min(b.len());
-    let mut dot = 0.0;
-    let mut na = 0.0;
-    let mut nb = 0.0;
-    for i in 0..n {
-        dot += a[i] * b[i];
-        na += a[i] * a[i];
-        nb += b[i] * b[i];
-    }
-    if na <= 1e-6 || nb <= 1e-6 {
-        0.0
-    } else {
-        dot / (na.sqrt() * nb.sqrt())
-    }
 }
 
 /// Rasterize a text string with fontdue into an RGBA bitmap.
@@ -779,5 +857,72 @@ pub fn blend_rgba(image: &mut RgbImage, rgba: &[u8], w: u32, h: u32, x: i32, y: 
             let b = (rgba[idx + 2] as f32 * a + dst[2] as f32 * (1.0 - a)).round() as u8;
             image.put_pixel(px as u32, py as u32, Rgb([r, g, b]));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::font::FALLBACK_SANS_BYTES;
+    use crate::scanner::recognize_page_ascii;
+
+    fn box_with(text: &str) -> OcrBox {
+        OcrBox {
+            x0: 0,
+            y0: 0,
+            x1: 10,
+            y1: 10,
+            text: text.to_string(),
+            angle_deg: 0.0,
+            ink_rgb: [30, 30, 35],
+        }
+    }
+
+    #[test]
+    fn normalize_cjk_punctuation_only_between_cjk() {
+        let mut boxes = vec![
+            box_with("中"),
+            box_with(","),
+            box_with("文"),
+            box_with("A"),
+            box_with(","),
+            box_with("B"),
+        ];
+        normalize_cjk_punctuation(&mut boxes);
+        assert_eq!(boxes[1].text, "，");
+        assert_eq!(boxes[4].text, ",");
+    }
+
+    #[test]
+    fn blank_image_recognizes_nothing() {
+        let image = RgbImage::from_pixel(160, 80, Rgb([248, 246, 240]));
+        let boxes = recognize_page_ascii(
+            image.as_raw(),
+            image.width(),
+            image.height(),
+            FALLBACK_SANS_BYTES,
+            48.0,
+        )
+        .unwrap();
+        assert!(boxes.is_empty());
+    }
+
+    #[test]
+    fn recognizes_rendered_cjk_text() {
+        let (rgba, w, h) =
+            rasterize_text("中文识别", FALLBACK_SANS_BYTES, 48.0, [30, 30, 35]).unwrap();
+        let mut image = RgbImage::from_pixel(520, 120, Rgb([248, 246, 240]));
+        blend_rgba(&mut image, &rgba, w, h, 24, 20);
+        let boxes = recognize_page_ascii(
+            image.as_raw(),
+            image.width(),
+            image.height(),
+            FALLBACK_SANS_BYTES,
+            48.0,
+        )
+        .unwrap();
+        let text: String = boxes.iter().map(|b| b.text.as_str()).collect();
+        assert_eq!(text, "中文识别");
+        assert_eq!(boxes.len(), 4);
     }
 }

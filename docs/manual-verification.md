@@ -6,7 +6,7 @@ checks still need a clean machine or real hardware.
 ## Clean Windows VM / Windows Sandbox
 
 1. Confirm WebView2 is absent (or use a clean Windows image without it).
-2. Run `release/PdfDecomp_0.1.1_x64-setup.exe /S` and verify the WebView2 bootstrap or
+2. Run `release/PdfDecomp_0.1.2_x64-setup.exe /S` and verify the WebView2 bootstrap or
    installer behavior, install directory `%LOCALAPPDATA%\PdfDecomp`, shortcuts, and
    `pdfdecomp://` protocol registration.
 3. Launch via `pdfdecomp://open` and confirm the window opens and renders.
@@ -25,7 +25,7 @@ runtime and a clean install state.
 2. Load the Edge extension from `packages/shell-edge-ext`, open a `.pdf`, and verify
    redirect to `viewer.html`.
 3. Run `python tests/run_browser_e2e.py` on the target OS and confirm editor/single/
-   ONNX/bridge suites pass.
+   ONNX/OCR CJK/OCR scan/bridge suites pass.
 4. Run `python tests/run_extension_e2e.py` and confirm the extension redirect,
    viewer render, options DNR toggle, and bridge config checks pass. On Chrome 137+
    branded builds use Chrome for Testing/Chromium because `--load-extension` is ignored.
@@ -50,12 +50,16 @@ runtime and a clean install state.
    `pdfdecomp-layout-model-v1`, and produce 23 detections. To force the Hugging Face
    fallback, pass the Hugging Face URL as `layoutModel` (it is tried first, then ModelScope).
    A missing model URL should show `ONNX 回退` with the HTTP/network reason in the status
-   tooltip and keep heuristic layout.
+   tooltip and keep heuristic layout. Reloading a local model URL should show
+   `ONNX 模型缓存命中` in the status progress events; a malformed `.onnx` should also fall
+   back with the ORT parse error in the tooltip.
 
 ## CJK OCR and missing-glyph hint
 
-1. Run `python tests/test_ocr_cjk.py`; the three Simplified Chinese cases should report
-   accuracy 1.0 and the expected glyph box counts.
+1. Run `python tests/test_ocr_cjk.py`; all eight Simplified Chinese cases (common,
+   mixed digits, punctuation, extra-tier characters, 4-line page, and three degraded
+   variants) should report accuracy 1.0 and the expected glyph box counts. Run
+   `python tests/bench_ocr_cjk.py` for the informational 10-line timing baseline.
 2. In the web viewport, double-click a paragraph, append an emoji such as `😀`, and press
    `Ctrl+Enter`. The commit should fail, the editor should stay open with a red
    `缺少字形：😀 …` badge, and `Esc` should cancel without adding a patch.
@@ -64,5 +68,8 @@ runtime and a clean install state.
 
 1. Confirm `release/SHA256SUMS.txt` matches downloaded release assets.
 2. Run `python tests/release_smoke.py` and `python tests/installer_smoke.py` (Windows).
-3. Run `python tests/verify_release_assets.py --tag v0.1.1` to re-download and verify the
+3. Run `python tests/verify_release_assets.py --tag v0.1.2` to re-download and verify the
    published GitHub Release assets against `SHA256SUMS.txt`.
+4. If a macOS CI job is cancelled while queued, run `python scripts/rerun_ci.py` (or
+   `gh run rerun <id> --failed`); `ci-retry.yml` also retries cancelled-only push runs
+   automatically up to 3 attempts.

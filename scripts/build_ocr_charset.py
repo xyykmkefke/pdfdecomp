@@ -1,4 +1,4 @@
-"""Build the CJK OCR template character set from jieba's frequency dictionary."""
+"""Build the CJK OCR template character sets from jieba's frequency dictionary."""
 from __future__ import annotations
 
 import argparse
@@ -34,13 +34,22 @@ def load_common_chars(limit: int = 2000) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default="assets/ocr-cjk.txt")
+    parser.add_argument("--extra-out", default="assets/ocr-cjk-extra.txt")
     parser.add_argument("--limit", type=int, default=2000)
+    parser.add_argument("--extra-limit", type=int, default=3500)
     args = parser.parse_args()
-    chars = load_common_chars(args.limit) + CJK_PUNCTUATION
+    common = load_common_chars(max(args.limit, args.extra_limit))
+    primary = common[: args.limit] + CJK_PUNCTUATION
+    extra = common[args.limit : args.extra_limit]
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(chars + "\n", encoding="utf-8")
-    print(f"{out}: {len(chars)} chars")
+    out.write_text(primary + "\n", encoding="utf-8")
+    print(f"{out}: {len(primary)} chars")
+    if args.extra_out:
+        extra_out = Path(args.extra_out)
+        extra_out.parent.mkdir(parents=True, exist_ok=True)
+        extra_out.write_text(extra + "\n", encoding="utf-8")
+        print(f"{extra_out}: {len(extra)} chars")
 
 
 if __name__ == "__main__":

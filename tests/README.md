@@ -11,7 +11,9 @@ PdfDecomp 的测试与验收脚本。
 | `test_ocr_accuracy.py` | 扫描页 OCR 字符准确率门禁（scan_01–05 100%） |
 | `test_ocr_degraded.py` | 退化扫描件 OCR 鲁棒性（低对比度/模糊/JPEG 压缩） |
 | `test_ocr_multilingual.py` | Latin-1 重音字符 OCR（Café/Straße/façade 等） |
-| `test_ocr_cjk.py` | 简体中文 OCR（常用字、中英数字混排、中文标点；3 个用例） |
+| `test_ocr_cjk.py` | 简体中文 OCR（常用字、中英数字混排、标点、扩展字、4 行页、低对比度/模糊/JPEG；8 个用例） |
+| `test_tooling.py` | 工具链检查（OCR 字符集可复现、`rerun_ci.py --help`、`verify.sh`/E2E 脚本语法） |
+| `bench_ocr_cjk.py` | 10 行中文 OCR 信息性基准（36/48/60px 耗时与精确匹配） |
 | `test_layout_onnx.py` | DocLayout-YOLO 输出解码离线回归 |
 | `test_bridge.py` | 本地 WebSocket 桥协议测试 |
 | `test_lineagefs_bridge.py` | LineageFS 只读桥接测试（`--write` 可写隔离数据根） |
@@ -21,11 +23,13 @@ PdfDecomp 的测试与验收脚本。
 | `test_build_repro.py` | `build.mjs --help` 与 `SOURCE_DATE_EPOCH` 确定性单文件 HTML 构建校验 |
 | `render_compare.py` | hayro vs PyMuPDF 页面渲染对比 |
 | `measure_memory.py` | 解析/编辑峰值内存测量 |
-| `run_browser_e2e.py` | 本地一键浏览器 E2E 冒烟：自动启动临时 HTTP 服务 + headless Chromium/Edge，运行 editor/single/ONNX/bridge 四套脚本并清理 |
+| `run_browser_e2e.py` | 本地一键浏览器 E2E 冒烟：自动启动临时 HTTP 服务 + headless Chromium/Edge，运行 editor/single/ONNX/OCR CJK/OCR scan/bridge 六套脚本并清理 |
 | `run_extension_e2e.py` | 本地一键扩展 E2E 冒烟：headless 加载未打包扩展、解析扩展 ID、运行重定向/viewer/DNR/bridge 配置检查并清理 |
 | `verify_release_assets.py` | 校验已发布 GitHub Release 的资产下载 SHA-256 与 `SHA256SUMS.txt`/API digest 一致 |
 | `e2e-browser.mjs` | Edge CDP 浏览器端到端（编辑、重排、缺字提示、Portal、保存） |
-| `e2e-onnx.mjs` | ONNX 版面 E2E（23 框、overlay、PNG、下载进度、404 失败回退） |
+| `e2e-onnx.mjs` | ONNX 版面 E2E（23 框、overlay、PNG、下载进度、来源标签、缓存命中、坏模型/404 回退） |
+| `e2e-ocr-cjk.mjs` | 浏览器 WASM 中文 OCR（`ocr_png` 识别中文长句 18 字形） |
+| `e2e-ocr-scan.mjs` | 扫描页 OCR 行框与点击修补（`scan_01.pdf` 9 行/343 字形） |
 | `e2e-single.mjs` | 单文件 HTML `file://` 打开与状态导出 |
 | `e2e-extension.mjs` | Edge 扩展重定向、DNR 开关、bridge 配置 |
 | `e2e-bridge.mjs` | 桥接断线自动/手动重连 |

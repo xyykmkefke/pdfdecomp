@@ -6,6 +6,7 @@ use image::{Rgb, RgbImage};
 use crate::error::{PdfDecompError, Result};
 
 pub use inpaint::{inpaint_rgb, rect_mask};
+use ocr::{recognize_ascii_line_with_cache, OcrTemplateCache};
 pub use ocr::{blend_rgba, rasterize_text, recognize_ascii_line, OcrBox};
 
 #[derive(Debug, Clone)]
@@ -116,6 +117,7 @@ pub fn recognize_page_ascii(
         }
     }
     let mut out = Vec::new();
+    let mut template_cache = OcrTemplateCache::default();
     for (y0, y1) in lines {
         let mut x0 = w;
         let mut x1 = 0usize;
@@ -130,11 +132,12 @@ pub fn recognize_page_ascii(
         if x1 <= x0 {
             continue;
         }
-        let boxes = recognize_ascii_line(
+        let boxes = recognize_ascii_line_with_cache(
             &image,
             (x0 as u32, y0 as u32, x1 as u32, y1 as u32),
             font_bytes,
             font_size,
+            &mut template_cache,
         )?;
         let mut heights: Vec<u32> = boxes.iter().map(|b| b.height()).filter(|&h| h > 0).collect();
         heights.sort_unstable();
