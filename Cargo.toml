@@ -38,7 +38,7 @@ criterion = "0.5"
 tempfile = "3"
 base64 = "0.22"
 wgpu = "22.1"
-pollster = "0.4"
+pollster = "1.0"
 
 [profile.release]
 opt-level = 3
