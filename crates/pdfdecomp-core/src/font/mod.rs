@@ -286,6 +286,16 @@ mod tests {
     }
 
     #[test]
+    fn fallback_font_covers_latin_greek_cyrillic() {
+        for serif in [false, true] {
+            let f = fallback_font(serif);
+            for ch in "éüßñĀđĒĚĨŃŌŒŨŪαβγΩПривет".chars() {
+                assert!(f.has_char(ch), "missing {ch} (serif={serif})");
+            }
+        }
+    }
+
+    #[test]
     fn subsets_fallback_font() {
         let f = fallback_font(false);
         let sub = subset_font(&f.bytes, "Hello 世界 龘").unwrap();

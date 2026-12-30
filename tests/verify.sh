@@ -28,6 +28,9 @@ PYTHONIOENCODING=utf-8 python tests/test_ocr_accuracy.py
 echo "== OCR degraded-scan robustness =="
 PYTHONIOENCODING=utf-8 python tests/test_ocr_degraded.py
 
+echo "== OCR multilingual (Latin-1) =="
+PYTHONIOENCODING=utf-8 python tests/test_ocr_multilingual.py
+
 echo "== bridge protocol + multi-edit =="
 PYTHONIOENCODING=utf-8 python tests/test_bridge.py
 PYTHONIOENCODING=utf-8 python tests/test_lineagefs_bridge.py

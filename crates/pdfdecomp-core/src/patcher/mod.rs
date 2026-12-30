@@ -311,9 +311,9 @@ pub fn fluid_replace_text(
             eprintln!("[timing] subset_font: {:.2}ms", now_ms() - t_subset);
         }
         if !subset.missing.is_empty() {
+            let missing: String = subset.missing.iter().collect();
             return Err(PdfDecompError::Font(format!(
-                "fallback font lacks glyphs: {:?}",
-                subset.missing
+                "fallback font lacks glyphs: {missing}"
             )));
         }
         let resource_name = unique_font_resource(ir, "PDFDF1");

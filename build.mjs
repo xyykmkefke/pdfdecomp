@@ -141,10 +141,20 @@ function sha256(file) {
   return hash.digest('hex');
 }
 
+function appVersion() {
+  const cargo = fs.readFileSync(path.join(root, 'Cargo.toml'), 'utf8');
+  const match = cargo.match(/\[workspace\.package\][\s\S]*?version\s*=\s*"([^"]+)"/);
+  return match ? match[1] : '0.1.0';
+}
+
+function installerName() {
+  return `PdfDecomp_${appVersion()}_x64-setup.exe`;
+}
+
 function updateSums() {
   const release = path.join(root, 'release');
   fs.mkdirSync(release, { recursive: true });
-  const names = ['PdfDecomp_0.1.0_x64-setup.exe', 'paper_01.pdfdecomp.html'];
+  const names = [installerName(), 'paper_01.pdfdecomp.html'];
   const lines = names
     .filter((name) => fs.existsSync(path.join(release, name)))
     .map((name) => `${sha256(path.join(release, name))}  ${name}`);
@@ -200,9 +210,10 @@ function buildInstaller() {
   run(npmCmd, ['exec', '--yes', '@tauri-apps/cli@2', '--', 'build', '--bundles', 'nsis'], {
     cwd: path.join(root, 'packages', 'shell-desktop'),
   });
-  const built = path.join(root, 'packages', 'shell-desktop', 'src-tauri', 'target', 'release', 'bundle', 'nsis', 'PdfDecomp_0.1.0_x64-setup.exe');
-  copyFile(built, path.join(root, 'release', 'PdfDecomp_0.1.0_x64-setup.exe'));
-  copyFile(built, path.join(root, 'packages', 'shell-desktop', 'dist', 'PdfDecomp_0.1.0_x64-setup.exe'));
+  const name = installerName();
+  const built = path.join(root, 'packages', 'shell-desktop', 'src-tauri', 'target', 'release', 'bundle', 'nsis', name);
+  copyFile(built, path.join(root, 'release', name));
+  copyFile(built, path.join(root, 'packages', 'shell-desktop', 'dist', name));
   updateSums();
 }
 

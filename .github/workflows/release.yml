@@ -43,7 +43,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          gh release create $tag --title "PdfDecomp $tag" --generate-notes release/PdfDecomp_0.1.0_x64-setup.exe release/paper_01.pdfdecomp.html release/SHA256SUMS.txt
+          $installer = (Get-ChildItem release/PdfDecomp_*_x64-setup.exe | Sort-Object Name | Select-Object -Last 1).FullName
+          if (-not $installer) { throw "installer not found in release/" }
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $installer "release/paper_01.pdfdecomp.html" "release/SHA256SUMS.txt" --clobber
+          } else {
+            gh release create $tag --title "PdfDecomp $tag" --generate-notes $installer "release/paper_01.pdfdecomp.html" "release/SHA256SUMS.txt"
+          }
       - name: Verify published release assets
         shell: pwsh
         env:

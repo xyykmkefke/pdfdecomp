@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
 RELEASE = ROOT / "release"
 WASM = ROOT / "packages" / "web-viewport" / "dist" / "assets" / "pdfdecomp_wasm_bg.wasm"
 HTML = RELEASE / "paper_01.pdfdecomp.html"
-INSTALLER = RELEASE / "PdfDecomp_0.1.0_x64-setup.exe"
+_INSTALLERS = sorted(RELEASE.glob("PdfDecomp_*_x64-setup.exe"))
+INSTALLER = _INSTALLERS[-1] if _INSTALLERS else RELEASE / "PdfDecomp_0.1.1_x64-setup.exe"
 SUMS = RELEASE / "SHA256SUMS.txt"
 EDGE_VIEWER = ROOT / "packages" / "shell-edge-ext" / "viewer.html"
 EDGE_ASSETS = ROOT / "packages" / "shell-edge-ext" / "assets"
@@ -59,7 +60,7 @@ def main() -> int:
         parts = line.strip().split()
         if len(parts) >= 2:
             sums[parts[-1]] = parts[0]
-    for name, path in (("PdfDecomp_0.1.0_x64-setup.exe", INSTALLER), ("paper_01.pdfdecomp.html", HTML)):
+    for name, path in ((INSTALLER.name, INSTALLER), ("paper_01.pdfdecomp.html", HTML)):
         expected = sums.get(name)
         actual = sha256(path)
         check(f"sha256:{name}", expected == actual, f"expected={expected} actual={actual}")

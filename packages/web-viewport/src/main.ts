@@ -9,7 +9,15 @@ import {
   type LineageFsBridge,
 } from './bridge';
 import { FluidEditor } from './editor';
-import { configuredModelUrl, detectLayoutWithOnnx, setConfiguredModelUrl, type LayoutDetection } from './layout-onnx';
+import {
+  BUILTIN_MODEL_TOKEN,
+  configuredModelUrl,
+  detectLayoutWithOnnx,
+  setConfiguredModelUrl,
+  type LayoutDetection,
+  type LayoutDetectionResult,
+  type LayoutProgress,
+} from './layout-onnx';
 import { pdfRectToDisplay } from './page-canvas';
 import { fontStackForPdfFont, localFontsSupported, requestLocalFonts } from './local-fonts';
 import { SpatialRenderer, type OcrBox } from './renderer';
@@ -91,6 +99,7 @@ let localFontsReady = false;
 let layoutDetections: Record<number, LayoutDetection[]> = {};
 let layoutStatus: { used: boolean; reason?: string } | null = null;
 let layoutOverlayVisible = false;
+let layoutProgress = '';
 
 function bytesToBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -187,11 +196,16 @@ function updateStatus(): void {
     parts.push(`${summary.page_count} 页`, `${summary.editable_block_count} 可编辑块`, `${summary.semantic_link_count} 语义链接`);
     if (summary.patch_count > 0) parts.push(`${summary.patch_count} 处补丁`);
   }
-  if (layoutStatus?.used) {
+  if (layoutProgress) {
+    parts.push(layoutProgress);
+  } else if (layoutStatus?.used) {
     const count = Object.values(layoutDetections).reduce((n, list) => n + list.length, 0);
     parts.push(`ONNX ${count} 区域`);
+  } else if (layoutStatus?.reason && configuredModelUrl()) {
+    parts.push('ONNX 回退');
   }
   if (fps > 0) parts.push(`${fps} fps`);
+  statusEl.title = layoutStatus?.reason || '';
   setStatus(parts.join(' · '));
 }
 
@@ -318,14 +332,16 @@ function layoutOverlayLoop(): void {
   requestAnimationFrame(layoutOverlayLoop);
 }
 
+const LAYOUT_MODEL_PROMPT = 'ONNX 版面模型 URL（builtin=内置 ModelScope/HuggingFace，留空清除）';
+
 async function ensureLayoutModelConfigured(): Promise<boolean> {
   if (configuredModelUrl()) return true;
-  const entered = await promptText('ONNX 版面模型 URL（留空使用启发式版面）', '');
+  const entered = await promptText(LAYOUT_MODEL_PROMPT, BUILTIN_MODEL_TOKEN);
   if (entered === null) return false;
   const url = entered.trim();
   setConfiguredModelUrl(url || null);
   if (url) {
-    toast('已保存 ONNX 版面模型地址');
+    toast(url === BUILTIN_MODEL_TOKEN ? '已选择内置 ONNX 模型源' : '已保存 ONNX 版面模型地址');
     return true;
   }
   toast('未配置 ONNX 模型，继续使用启发式版面');
@@ -334,7 +350,7 @@ async function ensureLayoutModelConfigured(): Promise<boolean> {
 
 async function configureLayoutModel(): Promise<void> {
   const current = configuredModelUrl() || '';
-  const entered = await promptText('ONNX 版面模型 URL（留空清除并使用启发式版面）', current);
+  const entered = await promptText(LAYOUT_MODEL_PROMPT, current || BUILTIN_MODEL_TOKEN);
   if (entered === null) return;
   const url = entered.trim();
   if (url === current) return;
@@ -343,11 +359,12 @@ async function configureLayoutModel(): Promise<void> {
   layoutStatus = null;
   layoutOverlayVisible = false;
   btnLayout.classList.remove('active');
+  updateStatus();
   if (!url) {
     toast('已清除 ONNX 模型，使用启发式版面');
     return;
   }
-  toast('已保存 ONNX 模型地址');
+  toast(url === BUILTIN_MODEL_TOKEN ? '已选择内置 ONNX 模型源' : '已保存 ONNX 模型地址');
   if (pages.length > 0) await runOnnxLayout(currentPageIndex());
 }
 
@@ -367,12 +384,47 @@ async function toggleLayoutOverlay(): Promise<void> {
   btnLayout.classList.toggle('active', layoutOverlayVisible);
 }
 
+function progressText(progress: LayoutProgress): string {
+  if (progress.stage === 'runtime') return 'ONNX 加载运行时…';
+  if (progress.stage === 'cache') return 'ONNX 模型缓存命中';
+  if (progress.stage === 'verify') return 'ONNX 校验 SHA-256…';
+  if (progress.stage === 'session') return 'ONNX 初始化会话…';
+  if (progress.stage === 'detect') return 'ONNX 检测版面…';
+  if (progress.stage === 'download') {
+    const loaded = progress.loaded ?? 0;
+    const total = progress.total ?? 0;
+    if (total > 0) return `ONNX 模型下载 ${Math.floor((loaded / total) * 100)}%`;
+    return `ONNX 模型下载 ${(loaded / 1048576).toFixed(1)}MB`;
+  }
+  return 'ONNX 处理中…';
+}
+
 async function runOnnxLayout(pageIndex = 0): Promise<LayoutDetection[]> {
   const page = pages[pageIndex];
   if (!page) return [];
-  const result = await detectLayoutWithOnnx(pageIndex, page);
+  let lastProgressAt = 0;
+  let lastProgressText = '';
+  const onProgress = (progress: LayoutProgress) => {
+    const text = progressText(progress);
+    const now = performance.now();
+    if (progress.stage === 'download' && text === lastProgressText && now - lastProgressAt < 200) return;
+    if (text === lastProgressText && now - lastProgressAt < 120) return;
+    lastProgressText = text;
+    lastProgressAt = now;
+    layoutProgress = text;
+    updateStatus();
+  };
+  layoutProgress = 'ONNX 准备中…';
+  updateStatus();
+  let result: LayoutDetectionResult;
+  try {
+    result = await detectLayoutWithOnnx(pageIndex, page, { onProgress });
+  } finally {
+    layoutProgress = '';
+  }
   layoutDetections[pageIndex] = result.detections;
   layoutStatus = { used: result.used, reason: result.reason };
+  updateStatus();
   if (result.used) {
     try {
       wasm.apply_layout_detections(pageIndex, JSON.stringify(result.detections));

@@ -347,6 +347,7 @@ fn best_match(
     let below_ratio = (gy1 as f32 - baseline).max(0.0) / line_font_size.max(1.0);
     let mut best_ch = '?';
     let mut best_score = f32::MIN;
+    let mut best_ascii = ('?', f32::MIN);
     for (c, tmpl, tmpl_aspect, top_ratio, below_tmpl) in templates {
         let corr = correlation(&bitmap, tmpl);
         let aspect_penalty = 0.12 * ((aspect / tmpl_aspect).ln().abs()).min(1.5);
@@ -357,6 +358,13 @@ fn best_match(
             best_score = score;
             best_ch = *c;
         }
+        if c.is_ascii() && score > best_ascii.1 {
+            best_ascii = (*c, score);
+        }
+    }
+    if !best_ch.is_ascii() && best_ascii.1 > f32::MIN && best_ascii.1 >= best_score - 0.05 {
+        best_ch = best_ascii.0;
+        best_score = best_ascii.1;
     }
     (best_ch, best_score)
 }
@@ -495,10 +503,12 @@ fn deskew(ink: &[bool], soft: &[f32], cw: usize, ch: usize, slope: f32) -> (Vec<
 
 fn build_templates(font: &fontdue::Font, font_size: f32, tw: usize, th: usize) -> Vec<(char, Vec<f32>, f32, f32, f32)> {
     let mut out = Vec::new();
+    let chars = (33u8..=126)
+        .map(|code| code as char)
+        .chain((0xA1u16..=0xFF).filter(|&code| code != 0xAD).filter_map(|code| char::from_u32(code as u32)));
     for scale in [1.0f32, 0.9, 1.1] {
         let size = (font_size * scale).max(6.0);
-        for code in 33u8..=126 {
-            let ch = code as char;
+        for ch in chars.clone() {
             let (metrics, bitmap) = font.rasterize(ch, size);
             if metrics.width == 0 || metrics.height == 0 {
                 continue;

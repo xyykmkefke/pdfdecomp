@@ -10,6 +10,7 @@ PdfDecomp 的测试与验收脚本。
 | `real_pdf_regression.py` | 真实公开 PDF 回归（需先运行 `fetch_real_pdfs.py`，语料不入 git） |
 | `test_ocr_accuracy.py` | 扫描页 OCR 字符准确率门禁（scan_01–05 100%） |
 | `test_ocr_degraded.py` | 退化扫描件 OCR 鲁棒性（低对比度/模糊/JPEG 压缩） |
+| `test_ocr_multilingual.py` | Latin-1 重音字符 OCR（Café/Straße/façade 等） |
 | `test_layout_onnx.py` | DocLayout-YOLO 输出解码离线回归 |
 | `test_bridge.py` | 本地 WebSocket 桥协议测试 |
 | `test_lineagefs_bridge.py` | LineageFS 只读桥接测试（`--write` 可写隔离数据根） |

@@ -136,10 +136,17 @@ pub fn recognize_page_ascii(
             font_bytes,
             font_size,
         )?;
+        let mut heights: Vec<u32> = boxes.iter().map(|b| b.height()).filter(|&h| h > 0).collect();
+        heights.sort_unstable();
+        let median_h = heights.get(heights.len() / 2).copied().unwrap_or(0);
+        let single_box_line = boxes.len() == 1;
         out.extend(boxes.into_iter().filter(|b| {
             let bw = b.x1.saturating_sub(b.x0);
             let bh = b.y1.saturating_sub(b.y0);
-            !(b.text == "?" && (bw > width / 2 || bh > height / 12))
+            let outlier = median_h > 0
+                && (bh > median_h.saturating_mul(4) || bw > median_h.saturating_mul(6));
+            let huge = bw > width / 2 || bh > height / 12;
+            !(outlier || (huge && (b.text == "?" || single_box_line)))
         }));
     }
     Ok(out)

@@ -1,9 +1,9 @@
 """Build compact static fallback fonts from the Windows Noto CJK variable fonts.
 
 The generated fonts are bundled with PdfDecomp for Level-3 font fallback when the
-Local Font Access API is unavailable. They contain ASCII, Latin-1, CJK punctuation,
-full-width forms, common CJK ideographs and the rare test glyphs used by the
-regression fixtures.
+Local Font Access API is unavailable. They contain ASCII, Latin-1, Latin Extended-A,
+Greek, Cyrillic, CJK punctuation, full-width forms, common CJK ideographs and the
+rare test glyphs used by the regression fixtures.
 """
 from __future__ import annotations
 
@@ -22,6 +22,9 @@ RARE = "龘靐齉爩䶮"
 UNICODE_RANGES = [
     (0x0020, 0x007E),
     (0x00A0, 0x00FF),
+    (0x0100, 0x017F),
+    (0x0370, 0x03FF),
+    (0x0400, 0x04FF),
     (0x2000, 0x206F),
     (0x2190, 0x21FF),
     (0x2200, 0x22FF),

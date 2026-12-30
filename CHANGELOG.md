@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.1.1 — 2026-12-30
+
+### ONNX one-click model experience
+- Added built-in model sources (`builtin` = ModelScope → HuggingFace fallback) plus custom URL/local path support; toolbar 模型 button sets/clears the URL.
+- Model download now streams with progress, verifies the built-in model SHA-256, caches bytes in Cache Storage (`pdfdecomp-layout-model-v1`), reports status-pill progress/fallback reasons, and resets the ORT session on model change.
+
+### OCR multilingual and font coverage
+- OCR templates now include Latin-1 accented characters (ASCII preferred unless a non-ASCII match is clearly better) and filter oversized single-box noise lines; scan_01–05 remain 100%.
+- Added `tests/test_ocr_degraded.py` (low contrast/blur/JPEG-50) and `tests/test_ocr_multilingual.py` (Café/Straße/façade/naïve/œuvre), wired into CI and `verify.sh`.
+- Fallback fonts now include Latin Extended-A, Greek, and Cyrillic (subset from the source Noto fonts); added `fallback_font_covers_latin_greek_cyrillic` unit test.
+
+### Release and CI hardening
+- Bumped app version to 0.1.1; installer filename now derives from the workspace `Cargo.toml` version; release smoke/installer smoke discover the installer dynamically.
+- `release.yml` is idempotent (reuses an existing release with `gh release upload --clobber`) and verifies published assets with `tests/verify_release_assets.py`.
+- Pinned Chrome for Testing to 159.0.8154.112 in `browser-e2e`; `windows-installer` installs SHA-256-verified binaryen/wasm-opt via `scripts/install_binaryen.ps1`.
+
 ## Twelfth-round polish — 2026-12-30
 
 ### Extension E2E automation
