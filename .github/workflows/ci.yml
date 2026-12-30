@@ -125,10 +125,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install wasm-bindgen-cli and web dependencies
+      - name: Install wasm-bindgen-cli, web dependencies, and bridge Python deps
         run: |
           cargo install wasm-bindgen-cli --version 0.2.131 --locked
           npm install --prefix packages/web-viewport
+          python -m pip install websockets
       - name: Fetch ONNX layout model
         run: python scripts/fetch_doclayout_model.py --sha256 fece9af02f618b603ff7921ccec6861d13e7e1f9830e091dfb7e8ad9311e5b21
       - name: Build web, shells, and single-file HTML
