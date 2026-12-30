@@ -1,0 +1,46 @@
+# Manual verification checklist
+
+CI covers Linux, Windows, and macOS standard runners, but a few environment-specific
+checks still need a clean machine or real hardware.
+
+## Clean Windows VM / Windows Sandbox
+
+1. Confirm WebView2 is absent (or use a clean Windows image without it).
+2. Run `release/PdfDecomp_0.1.0_x64-setup.exe /S` and verify the WebView2 bootstrap or
+   installer behavior, install directory `%LOCALAPPDATA%\PdfDecomp`, shortcuts, and
+   `pdfdecomp://` protocol registration.
+3. Launch via `pdfdecomp://open` and confirm the window opens and renders.
+4. Run `uninstall.exe /S`; verify directory, shortcuts, protocol, and uninstall registry
+   entry are removed.
+5. If a development `pdfdecomp://` handler existed, restore it afterwards.
+
+`tests/installer_smoke.py` automates steps 2–4 on a machine with an existing WebView2
+runtime and a clean install state.
+
+## Real GPU / browser
+
+1. Open `http://127.0.0.1:4173/?src=/sample.pdf` in a GPU-enabled Edge/Chrome with
+   `--enable-unsafe-webgpu`; confirm `window.__pdfdecomp.renderer.getBackend()` is
+   `webgpu` (or graceful `canvas2d` fallback).
+2. Load the Edge extension from `packages/shell-edge-ext`, open a `.pdf`, and verify
+   redirect to `viewer.html`.
+3. Run `python tests/run_browser_e2e.py` on the target OS and confirm editor/single/
+   ONNX/bridge suites pass.
+
+## LineageFS / real projects
+
+1. Verify `tests/test_lineagefs_bridge.py` against a running LineageFS daemon.
+2. For write tests, use an isolated temporary daemon/root (as done in the fifth round);
+   do not point `--write` at a user's project.
+3. Confirm desktop `save_pdf` writes to Downloads with sanitized names.
+
+## Optional ONNX model
+
+1. Run `python scripts/fetch_doclayout_model.py --sha256 fece9af02f618b603ff7921ccec6861d13e7e1f9830e091dfb7e8ad9311e5b21`.
+2. Rebuild web assets (`node build.mjs --skip-wasm`) and confirm the layout overlay uses
+   the ONNX model (`layoutStatus.used=true`); remove the model to verify heuristic fallback.
+
+## Release verification
+
+1. Confirm `release/SHA256SUMS.txt` matches downloaded release assets.
+2. Run `python tests/release_smoke.py` and `python tests/installer_smoke.py` (Windows).

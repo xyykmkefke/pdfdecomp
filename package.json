@@ -2,6 +2,7 @@
   "name": "pdfdecomp",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "description": "PdfDecomp · 活体 PDF 逆向排版引擎：逆向解析、局部流式重排与增量回写",
   "type": "module",
   "scripts": {

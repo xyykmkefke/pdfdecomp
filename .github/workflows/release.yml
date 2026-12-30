@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install wasm-bindgen-cli
+        run: cargo install wasm-bindgen-cli --version 0.2.131 --locked
+      - name: Install web dependencies
+        run: npm install --prefix packages/web-viewport
+      - name: Build release artifacts
+        shell: pwsh
+        run: |
+          "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          node build.mjs --installer
+          python tests/release_smoke.py
+      - name: Installer smoke
+        run: python tests/installer_smoke.py
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          gh release create $tag --title "PdfDecomp $tag" --generate-notes release/PdfDecomp_0.1.0_x64-setup.exe release/paper_01.pdfdecomp.html release/SHA256SUMS.txt

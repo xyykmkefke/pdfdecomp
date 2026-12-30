@@ -1,0 +1,26 @@
+# Security Policy
+
+## Supported versions
+
+Only the latest `main` branch and tagged releases are supported with security fixes.
+
+## Reporting a vulnerability
+
+Please do not open a public issue for security-sensitive reports. Use GitHub's
+[private vulnerability reporting](https://github.com/xyykmkefke/pdfdecomp/security/advisories/new)
+and include:
+
+- affected version or commit;
+- reproduction steps or a minimal PDF/input if safe to share;
+- expected and observed impact.
+
+We will acknowledge valid reports and coordinate a fix and disclosure timeline.
+Do not include real credentials, private PDFs, or personal data in reports.
+
+## Scope notes
+
+- PdfDecomp parses untrusted PDF files locally; parser hardening and malformed-input
+  handling are in scope.
+- The local bridge uses a token query parameter for localhost development; do not
+  expose it to untrusted networks.
+- The optional ONNX model is downloaded separately and is not part of the repository.

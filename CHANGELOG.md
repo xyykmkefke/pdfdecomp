@@ -2,6 +2,12 @@
 
 ## v1.0.0 — 2026-12-29
 
+### Public release automation and project docs
+- Added `LICENSE` (MIT, matching workspace Cargo metadata) and license metadata to `package.json` / Tauri crate.
+- Added `.github/workflows/release.yml`: tag-triggered (`v*`) Windows release build (WASM/Web/HTML/NSIS, deterministic `SOURCE_DATE_EPOCH` from tag commit), release smoke + installer smoke, GitHub Release assets (`PdfDecomp_0.1.0_x64-setup.exe`, `paper_01.pdfdecomp.html`, `SHA256SUMS.txt`).
+- Added `SECURITY.md`, `CONTRIBUTING.md`, `.github/ISSUE_TEMPLATE/bug_report.md`, `.github/dependabot.yml`, `docs/manual-verification.md`.
+- Upgraded workflow actions to current majors (`actions/checkout@v7`, `actions/setup-node@v7`, `actions/setup-python@v7`).
+
 ### Eleventh-round full browser E2E coverage
 - `tests/run_browser_e2e.py` now launches headless Chromium/Edge on `/?src=/sample.pdf` and runs `e2e-browser.mjs` (15/15: edit, reflow badge, patch commit, semantic portal, zoom/pan, multi-portal, Escape, save PDF) before single (4/4), ONNX (5/5), and bridge (4/4).
 - Added `--skip-editor`; updated tests/README and README; browser-e2e workflow_dispatch job now exercises all four suites.

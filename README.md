@@ -216,6 +216,13 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - `render_page`：用 hayro 将指定页渲染为 PNG（返回 base64）
 - `decode_layout_output`：解码 DocLayout-YOLO ONNX 输出张量（支持 YOLOv10 端到端 `[1,300,6]` 与 `[1,15,N]`/`[1,N,15]`）
 
+### 7. 发布与许可证
+
+- 许可证：MIT（见 `LICENSE`）；第三方依赖许可见 `THIRD_PARTY_NOTICES.md`。
+- 推送 `v*` tag 自动触发 `.github/workflows/release.yml`：在 Windows 标准 Runner 构建 WASM/Web/HTML/NSIS，运行 release smoke 与 installer smoke，并创建 GitHub Release，上传安装包、单文件 HTML 与 `SHA256SUMS.txt`。
+- 示例：`git tag v0.1.0 && git push origin v0.1.0`。
+- 手工验收清单见 `docs/manual-verification.md`。
+
 ## 验证结果
 
 一键验证：`bash tests/verify.sh`
@@ -278,7 +285,7 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - 仓库已配置 GitHub 公开远端 `https://github.com/xyykmkefke/pdfdecomp`（`origin`/`main`）与 GitHub Actions CI（`windows-core`、`macos-core`、`core-and-regression`、`wasm-and-web`，以及 `workflow_dispatch` 的 `windows-installer`/`real-pdfs`/`browser-e2e` 可选任务）；未创建 PR。真实 PDF 语料可用 `python tests/fetch_real_pdfs.py` 下载到忽略目录 `tests/real_pdfs/` 后复跑。
 - 新增 CLI 子命令：`layout-detect`（解码 ONNX 输出 JSON）、`bridge`（探测本地桥端点）；桌面壳注册 `pdfdecomp://` 协议并监听深链；`tests/measure_memory.py` 可测峰值内存。
 - 其他脚本：`tests/test_bridge.py`（6/6）、`tests/test_lineagefs_bridge.py`（只读 auth/resolve/read 796 B；隔离临时 daemon 写回 57,118 B 通过）、`tests/test_multi_edit.py`（5 轮 qpdf 通过）、`tests/test_ocr_accuracy.py`（scan_01–05 均 100%）、`tests/installer_smoke.py`（Windows 22/22）、`tests/fetch_real_pdfs.py`（10 份固定 SHA-256 校验）、`tests/e2e-onnx.mjs`（5/5）、`tests/e2e-single.mjs`（4/4）、`tests/e2e-extension.mjs`（7/7）、`tests/e2e-bridge.mjs`（4/4）、`tests/render_compare.py`（hayro vs PyMuPDF MAE 1.46–3.28）、`tests/release_smoke.py`（16/16）。
-- 第三方许可证见 `THIRD_PARTY_NOTICES.md`；体积/懒加载实验见 `PdfDecomp-体积与懒加载实验.md`。
+- 许可证：MIT，见 `LICENSE`；第三方许可证见 `THIRD_PARTY_NOTICES.md`；体积/懒加载实验见 `PdfDecomp-体积与懒加载实验.md`。
 
 ## 目录
 
