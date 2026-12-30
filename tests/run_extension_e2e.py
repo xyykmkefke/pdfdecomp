@@ -116,24 +116,27 @@ def main() -> int:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        browser_proc = subprocess.Popen(
-            [
-                str(browser),
-                "--headless=new",
-                f"--remote-debugging-port={cdp_port}",
-                f"--user-data-dir={profile}",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--window-size=1440,900",
-                f"--disable-extensions-except={EXTENSION}",
-                f"--load-extension={EXTENSION}",
-                "about:blank",
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        browser_args = [
+            str(browser),
+            "--headless=new",
+            f"--remote-debugging-port={cdp_port}",
+            f"--user-data-dir={profile}",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--window-size=1440,900",
+            f"--disable-extensions-except={EXTENSION}",
+            f"--load-extension={EXTENSION}",
+            "about:blank",
+        ]
+        if os.name != "nt" and os.environ.get("CI"):
+            browser_args[1:1] = ["--no-sandbox", "--disable-dev-shm-usage"]
+        browser_log = profile / "browser.log"
+        with browser_log.open("wb") as log_handle:
+            browser_proc = subprocess.Popen(browser_args, stdout=log_handle, stderr=subprocess.STDOUT)
         if not wait_http(f"http://127.0.0.1:{cdp_port}/json/list", timeout=30) or not wait_http(base_url, timeout=15):
             print("browser CDP or fixture server did not become ready", file=sys.stderr)
+            if browser_log.exists():
+                print(browser_log.read_text(encoding="utf-8", errors="replace")[-2000:], file=sys.stderr)
             return 1
 
         extension_id = args.extension_id or discover_extension_id(cdp_port, extension_id_for_path(EXTENSION))
