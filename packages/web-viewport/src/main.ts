@@ -9,7 +9,7 @@ import {
   type LineageFsBridge,
 } from './bridge';
 import { FluidEditor } from './editor';
-import { detectLayoutWithOnnx, type LayoutDetection } from './layout-onnx';
+import { configuredModelUrl, detectLayoutWithOnnx, setConfiguredModelUrl, type LayoutDetection } from './layout-onnx';
 import { pdfRectToDisplay } from './page-canvas';
 import { fontStackForPdfFont, localFontsSupported, requestLocalFonts } from './local-fonts';
 import { SpatialRenderer, type OcrBox } from './renderer';
@@ -248,10 +248,7 @@ async function openPdfBytes(bytes: Uint8Array, name: string, handle: FileSystemF
     const ms = Math.round(performance.now() - t0);
     hintEl.classList.add('hidden');
     toast(`已打开 ${fileName} · ${summary?.page_count ?? 0} 页 · ${ms}ms`);
-    const layoutModelParam =
-      new URLSearchParams(window.location.search).get('layoutModel') ||
-      (window as unknown as { __PDFDECOMP_LAYOUT_MODEL__?: string }).__PDFDECOMP_LAYOUT_MODEL__;
-    if (layoutModelParam) void runOnnxLayout(0);
+    if (configuredModelUrl()) void runOnnxLayout(0);
     if (localFontsSupported() && !localFontsReady) {
       localFontsReady = true;
       void requestLocalFonts();
@@ -320,10 +317,25 @@ function layoutOverlayLoop(): void {
   requestAnimationFrame(layoutOverlayLoop);
 }
 
+async function ensureLayoutModelConfigured(): Promise<boolean> {
+  if (configuredModelUrl()) return true;
+  const entered = await promptText('ONNX 版面模型 URL（留空使用启发式版面）', '');
+  if (entered === null) return false;
+  const url = entered.trim();
+  setConfiguredModelUrl(url || null);
+  if (url) {
+    toast('已保存 ONNX 版面模型地址');
+    return true;
+  }
+  toast('未配置 ONNX 模型，继续使用启发式版面');
+  return false;
+}
+
 async function toggleLayoutOverlay(): Promise<void> {
   if (!layoutOverlayVisible) {
     const pageIndex = currentPageIndex();
     if (!layoutDetections[pageIndex] || layoutDetections[pageIndex].length === 0) {
+      if (!(await ensureLayoutModelConfigured())) return;
       await runOnnxLayout(pageIndex);
     }
     if (!layoutDetections[pageIndex] || layoutDetections[pageIndex].length === 0) {

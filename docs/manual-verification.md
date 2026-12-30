@@ -26,6 +26,8 @@ runtime and a clean install state.
    redirect to `viewer.html`.
 3. Run `python tests/run_browser_e2e.py` on the target OS and confirm editor/single/
    ONNX/bridge suites pass.
+4. Run `python tests/run_extension_e2e.py` and confirm the extension redirect,
+   viewer render, options DNR toggle, and bridge config checks pass.
 
 ## LineageFS / real projects
 
@@ -39,6 +41,8 @@ runtime and a clean install state.
 1. Run `python scripts/fetch_doclayout_model.py --sha256 fece9af02f618b603ff7921ccec6861d13e7e1f9830e091dfb7e8ad9311e5b21`.
 2. Rebuild web assets (`node build.mjs --skip-wasm`) and confirm the layout overlay uses
    the ONNX model (`layoutStatus.used=true`); remove the model to verify heuristic fallback.
+3. Without a `layoutModel` query parameter, click 版面 and enter the model URL in the prompt;
+   confirm the URL is stored in `localStorage` and reused after a reload.
 
 ## Release verification
 

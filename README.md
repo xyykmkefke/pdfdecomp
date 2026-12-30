@@ -76,6 +76,7 @@ tests/
   measure_memory.py      峰值内存测量
   e2e-browser.mjs        Edge CDP 端到端测试
   run_browser_e2e.py     本地一键浏览器 E2E 冒烟（editor/single/ONNX/bridge）
+  run_extension_e2e.py   本地一键扩展 E2E 冒烟（headless 加载扩展/重定向/选项页）
   e2e-onnx.mjs           ONNX 版面 E2E（23 框/overlay/PNG）
   e2e-single.mjs         单文件 HTML E2E（file:// + 状态导出）
   e2e-extension.mjs      Edge 扩展 E2E（重定向/DNR 开关/bridge 配置）
@@ -164,7 +165,7 @@ http://127.0.0.1:4173/?bridge=ws://127.0.0.1:60341/bridge&token=<token>&uri=line
 
 ### 2.2 可选 DocLayout-YOLO ONNX
 
-默认使用启发式版面；配置 `?layoutModel=./models/doclayout-yolo.onnx`（可选 `&ortUrl=...`）后，浏览器用 `onnxruntime-web` 运行 DocLayout-YOLO，WASM 负责 letterbox 预处理、YOLO 输出解码、NMS 与页面坐标映射；模型/运行时不可用时自动回退启发式版面。详见 `models/README.md`。
+默认使用启发式版面；配置 `?layoutModel=./models/doclayout-yolo.onnx`（可选 `&ortUrl=...`）、扩展选项中的 `layoutModel`，或直接在界面点击「版面」并按提示输入模型 URL（保存到 localStorage，跨刷新复用）后，浏览器用 `onnxruntime-web` 运行 DocLayout-YOLO，WASM 负责 letterbox 预处理、YOLO 输出解码、NMS 与页面坐标映射；模型/运行时不可用时自动回退启发式版面。详见 `models/README.md`。
 
 ### 3. Edge 扩展
 
@@ -251,10 +252,11 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - MCP：`initialize` / `tools/list` / `inspect_document_structure` / `fluid_replace_text` / `extract_semantic_links` 验证通过，输出通过 `qpdf --check`
 - 浏览器 E2E 复现（Windows/MSYS）：
   - 一键冒烟：`python tests/run_browser_e2e.py`（自动启动临时 HTTP 服务与 headless Edge/Chromium，依次运行 editor/single/ONNX/bridge 并清理；无浏览器时跳过）
+  - 扩展一键冒烟：`python tests/run_extension_e2e.py`（加载未打包扩展、自动解析扩展 ID、运行重定向/viewer/DNR/bridge 配置 7 项检查；无浏览器时跳过）
   - `cd packages/web-viewport && npm run preview -- --port 4173 --strictPort`
   - 启动 Edge：`msedge.exe --headless=new --remote-debugging-port=9225 --user-data-dir=<temp> --enable-unsafe-webgpu --window-size=1440,900 "http://127.0.0.1:4173/?src=/sample.pdf"`
   - `node tests/e2e-browser.mjs 9225 127.0.0.1:4173`、`node tests/e2e-onnx.mjs 9225 127.0.0.1:4173`、`node tests/e2e-single.mjs 9225 release/paper_01.pdfdecomp.html`、`node tests/e2e-bridge.mjs 9225 127.0.0.1:4173 4181`
-  - 扩展：在 `tests/fixtures` 运行 `python -m http.server 4180 --bind 127.0.0.1`，Edge 9224 加 `--disable-extensions-except=packages/shell-edge-ext --load-extension=packages/shell-edge-ext`，运行 `node tests/e2e-extension.mjs 9224 4180 <extensionId>`
+  - 扩展：优先 `python tests/run_extension_e2e.py`；手动复现时在 `tests/fixtures` 运行 `python -m http.server 4180 --bind 127.0.0.1`，Edge 9224 加 `--disable-extensions-except=packages/shell-edge-ext --load-extension=packages/shell-edge-ext`，运行 `node tests/e2e-extension.mjs 9224 4180 <extensionId>`
 - NSIS 安装/卸载：静默安装到 `%LOCALAPPDATA%\PdfDecomp` 成功，创建桌面/开始菜单快捷方式与 `pdfdecomp://` 协议注册，安装版 exe 通过 URI 拉起并响应；静默卸载后文件、快捷方式、协议与卸载注册表项清理干净，测试后已恢复原开发版协议注册。
 - 发布产物：本地 `release/` 保留 NSIS 安装包（约 10.84 MiB）、单文件 HTML（约 18.34 MiB）与 `SHA256SUMS.txt`（不纳入 git，以该文件为准）；WASM 约 14.30 MB（gzip 约 8.02 MB）；`tests/release_smoke.py` 16/16 通过。第六轮验证 `node build.mjs` 完整构建与 `--installer` 安装包构建均通过。
 
@@ -271,6 +273,7 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - **第九轮 · 浏览器 E2E CI 与发布同步**：新增 `browser-e2e` 手动作业与 `tests/test_build_repro.py`（接入 `verify.sh`）；用最终源码重建 WASM/Web/HTML/NSIS，确定性 HTML 与 release 一致；`verify.sh` 通过（111.3s；50 页 parse 163.2ms / edit 3.3ms）。
 - **第十轮 · macOS CI**：新增 `macos-core` 标准 Runner 作业并验证通过；公开仓库 CI 在 Windows/macOS/Linux 全绿。
 - **第十一轮 · 浏览器 E2E 全覆盖**：`run_browser_e2e.py` 接入 `e2e-browser.mjs`（15/15：编辑/Portal/保存），与 single 4/4、ONNX 5/5、bridge 4/4 一起一键运行。
+- **第十二轮 · 发布与工程收尾**：新增 MIT `LICENSE`、tag 触发的 `release.yml`（含 binaryen/wasm-opt 固定校验安装）、`SECURITY.md`/`CONTRIBUTING.md`/issue 模板/手动验证清单；新增 `run_extension_e2e.py`（7/7）接入 `browser-e2e`；新增每周 `audit.yml`（cargo audit 0 漏洞/2 unmaintained 警告、npm audit 0 漏洞）；性能门禁改为 3 次中位数；ONNX 模型 URL 界面提示并持久化；Dependabot 忽略 semver-major。
 
 ## 已知限制
 
@@ -278,11 +281,11 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - hayro 光栅化对样本 paper_01 的公式中一个字形显示为缺字框；根因是 fixture 字体子集缺少 μ 字形（glyph 0x0000），不是 hayro 缺陷；页面纹理失败时自动回退 Canvas2D。非嵌入标准字体与 CJK 已通过自定义回退字体解析器渲染。
 - DocLayout-YOLO 模型权重未随仓库分发（`models/*.onnx` 已忽略）；未配置 `layoutModel` 时使用启发式版面，配置后需可访问 `onnxruntime-web`（默认 jsDelivr CDN，可用 `ortUrl` 覆盖）。桌面安装包不内置 75 MB 权重，避免安装包膨胀。
 - NSIS 安装包已用最新 `packages/shell-desktop/ui` 重建（10.84 MiB）；本机静默安装/卸载/URI 拉起验证通过；仍未在干净 Windows 虚拟机做 WebView2 缺失场景测试。
-- 扫描页 OCR 为轻量 ASCII 模板匹配（Otsu 阈值、逐行字号估计、双线性去斜、投影斜率细化、自适应模板分辨率、粘连字形拆分、i/I 点隙判别）；scan_01–05 字符准确率均为 100%（343 框；阈值 99.5%/99.5%/99.5%/99%/99%）；已修复倾斜样本中 `re`/`ro`/`ri` 合并字形误判为 `m`/`h` 的问题，并过滤超大低置信度噪声框；扫描页修补结果会以增量更新替换图像 XObject 并随 `Ctrl+S` 保存。
+- 扫描页 OCR 为轻量 ASCII 模板匹配（行内 Otsu 阈值、逐行字号估计、双线性去斜、投影斜率细化、自适应模板分辨率、粘连字形拆分、i/I 点隙判别）；scan_01–05 字符准确率均为 100%（343 框；阈值 99.5%/99.5%/99.5%/99%/99%）；已修复倾斜样本中 `re`/`ro`/`ri` 合并字形误判为 `m`/`h` 的问题，并过滤超大低置信度噪声框；扫描页修补结果会以增量更新替换图像 XObject 并随 `Ctrl+S` 保存。
 - 溢出吸收：Tier 1 间距下限为原间距 65%；Tier 2 字号/行距按 98%/96%/94%/92% 逐级缩放；Tier 3 在编辑器显示琥珀色虚线预警与「向下顺延并提交」按钮。
 - 长文本编辑触发 Cassowary 兄弟段落顺移时，仅移动同区域文本块；跨区域（如表格）重叠由硬裁剪边界保护，空间不足时返回错误。
 - Tauri 壳已完成 `cargo check`、release 构建与 NSIS 安装包构建；预编译二进制位于 `packages/shell-desktop/dist/pdfdecomp-desktop.exe`，安装包位于 `packages/shell-desktop/dist/PdfDecomp_0.1.0_x64-setup.exe` 与 `release/`。已验证 `HKCU\Software\Classes\pdfdecomp` 注册与 `pdfdecomp://open?...` URI 拉起（进程响应、窗口标题正确）；`save_pdf` 临时目录单测通过。
-- 仓库已配置 GitHub 公开远端 `https://github.com/xyykmkefke/pdfdecomp`（`origin`/`main`）与 GitHub Actions CI（`windows-core`、`macos-core`、`core-and-regression`、`wasm-and-web`，以及 `workflow_dispatch` 的 `windows-installer`/`real-pdfs`/`browser-e2e` 可选任务）；未创建 PR。真实 PDF 语料可用 `python tests/fetch_real_pdfs.py` 下载到忽略目录 `tests/real_pdfs/` 后复跑。
+- 仓库已配置 GitHub 公开远端 `https://github.com/xyykmkefke/pdfdecomp`（`origin`/`main`）与 GitHub Actions CI（`windows-core`、`macos-core`、`core-and-regression`、`wasm-and-web`，以及 `workflow_dispatch` 的 `windows-installer`/`real-pdfs`/`browser-e2e` 可选任务）；另有每周定时 + 手动触发的 `audit.yml`（cargo audit + npm audit）。未创建 PR。真实 PDF 语料可用 `python tests/fetch_real_pdfs.py` 下载到忽略目录 `tests/real_pdfs/` 后复跑。
 - 新增 CLI 子命令：`layout-detect`（解码 ONNX 输出 JSON）、`bridge`（探测本地桥端点）；桌面壳注册 `pdfdecomp://` 协议并监听深链；`tests/measure_memory.py` 可测峰值内存。
 - 其他脚本：`tests/test_bridge.py`（6/6）、`tests/test_lineagefs_bridge.py`（只读 auth/resolve/read 796 B；隔离临时 daemon 写回 57,118 B 通过）、`tests/test_multi_edit.py`（5 轮 qpdf 通过）、`tests/test_ocr_accuracy.py`（scan_01–05 均 100%）、`tests/installer_smoke.py`（Windows 22/22）、`tests/fetch_real_pdfs.py`（10 份固定 SHA-256 校验）、`tests/e2e-onnx.mjs`（5/5）、`tests/e2e-single.mjs`（4/4）、`tests/e2e-extension.mjs`（7/7）、`tests/e2e-bridge.mjs`（4/4）、`tests/render_compare.py`（hayro vs PyMuPDF MAE 1.46–3.28）、`tests/release_smoke.py`（16/16）。
 - 许可证：MIT，见 `LICENSE`；第三方许可证见 `THIRD_PARTY_NOTICES.md`；体积/懒加载实验见 `PdfDecomp-体积与懒加载实验.md`。

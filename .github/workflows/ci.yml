@@ -162,8 +162,10 @@ jobs:
         run: python scripts/fetch_doclayout_model.py --sha256 fece9af02f618b603ff7921ccec6861d13e7e1f9830e091dfb7e8ad9311e5b21
       - name: Build web, shells, and single-file HTML
         run: node build.mjs
-      - name: Headless browser E2E (single, ONNX, bridge)
+      - name: Headless browser E2E (editor, single, ONNX, bridge)
         run: python tests/run_browser_e2e.py
+      - name: Headless extension E2E (redirect, viewer, DNR, bridge config)
+        run: python tests/run_extension_e2e.py
 
   wasm-and-web:
     runs-on: ubuntu-latest

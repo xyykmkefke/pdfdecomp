@@ -34,6 +34,8 @@ interface OrtNamespace {
   };
 }
 
+const LAYOUT_MODEL_STORAGE_KEY = 'pdfdecomp.layoutModel';
+
 let ortPromise: Promise<OrtNamespace> | null = null;
 let sessionPromise: Promise<OrtSession | null> | null = null;
 
@@ -41,9 +43,33 @@ function queryParam(name: string): string | null {
   return new URLSearchParams(window.location.search).get(name);
 }
 
-function modelUrl(): string | null {
+function storedModelUrl(): string | null {
+  try {
+    const value = window.localStorage.getItem(LAYOUT_MODEL_STORAGE_KEY)?.trim();
+    return value ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function configuredModelUrl(): string | null {
   const w = window as unknown as { __PDFDECOMP_LAYOUT_MODEL__?: string };
-  return queryParam('layoutModel') || w.__PDFDECOMP_LAYOUT_MODEL__ || null;
+  return queryParam('layoutModel') || w.__PDFDECOMP_LAYOUT_MODEL__ || storedModelUrl();
+}
+
+export function setConfiguredModelUrl(url: string | null): void {
+  const value = url?.trim() || '';
+  try {
+    if (value) window.localStorage.setItem(LAYOUT_MODEL_STORAGE_KEY, value);
+    else window.localStorage.removeItem(LAYOUT_MODEL_STORAGE_KEY);
+  } catch {
+    console.warn('layout model URL persistence unavailable');
+  }
+  sessionPromise = null;
+}
+
+function modelUrl(): string | null {
+  return configuredModelUrl();
 }
 
 async function loadOrt(): Promise<OrtNamespace> {

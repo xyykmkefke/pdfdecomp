@@ -1,5 +1,19 @@
 # Changelog
 
+## Twelfth-round polish — 2026-12-30
+
+### Extension E2E automation
+- Added `tests/run_extension_e2e.py`: serves `tests/fixtures`, launches headless Chromium/Edge with the unpacked extension, derives the extension id from the absolute path (with options-page discovery fallback), runs `tests/e2e-extension.mjs` (7/7), and cleans up processes/profile.
+- Wired the extension suite into the `browser-e2e` workflow_dispatch job after the editor/single/ONNX/bridge runner.
+
+### Performance gate and dependency hygiene
+- `tests/regression.py` performance gates now use the median of three benchmark runs, reducing timing-noise flakiness while keeping the <250ms parse and <15ms edit thresholds.
+- `.github/dependabot.yml` ignores semver-major updates for cargo, npm, and GitHub Actions after closing the initial risky major-bump PRs.
+- Added weekly/manual `.github/workflows/audit.yml` running `cargo audit` and `npm audit --audit-level=high`; local runs report 0 vulnerabilities (2 allowed unmaintained warnings: `paste`, `ttf-parser`) and 0 npm vulnerabilities.
+
+### Product polish
+- ONNX layout UX: the web viewport now prompts for a model URL when 版面 is clicked without a configured model, persists it in `localStorage`, and resets the cached ORT session when changed; query/extension settings still take precedence.
+
 ## v1.0.0 — 2026-12-29
 
 ### Public release automation and project docs
