@@ -75,7 +75,7 @@ tests/
   render_compare.py      hayro vs PyMuPDF 渲染对比
   measure_memory.py      峰值内存测量
   e2e-browser.mjs        Edge CDP 端到端测试
-  run_browser_e2e.py     本地一键浏览器 E2E 冒烟（single/ONNX/bridge）
+  run_browser_e2e.py     本地一键浏览器 E2E 冒烟（editor/single/ONNX/bridge）
   e2e-onnx.mjs           ONNX 版面 E2E（23 框/overlay/PNG）
   e2e-single.mjs         单文件 HTML E2E（file:// + 状态导出）
   e2e-extension.mjs      Edge 扩展 E2E（重定向/DNR 开关/bridge 配置）
@@ -243,7 +243,7 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - 单文件 HTML：`file://` 离线打开并渲染成功；「导出状态」生成 `pdfdecomp-state/v1` JSON
 - MCP：`initialize` / `tools/list` / `inspect_document_structure` / `fluid_replace_text` / `extract_semantic_links` 验证通过，输出通过 `qpdf --check`
 - 浏览器 E2E 复现（Windows/MSYS）：
-  - 一键冒烟：`python tests/run_browser_e2e.py`（自动启动临时 HTTP 服务与 headless Edge/Chromium，依次运行 single/ONNX/bridge 并清理；无浏览器时跳过）
+  - 一键冒烟：`python tests/run_browser_e2e.py`（自动启动临时 HTTP 服务与 headless Edge/Chromium，依次运行 editor/single/ONNX/bridge 并清理；无浏览器时跳过）
   - `cd packages/web-viewport && npm run preview -- --port 4173 --strictPort`
   - 启动 Edge：`msedge.exe --headless=new --remote-debugging-port=9225 --user-data-dir=<temp> --enable-unsafe-webgpu --window-size=1440,900 "http://127.0.0.1:4173/?src=/sample.pdf"`
   - `node tests/e2e-browser.mjs 9225 127.0.0.1:4173`、`node tests/e2e-onnx.mjs 9225 127.0.0.1:4173`、`node tests/e2e-single.mjs 9225 release/paper_01.pdfdecomp.html`、`node tests/e2e-bridge.mjs 9225 127.0.0.1:4173 4181`
@@ -262,6 +262,8 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - **第七轮 · Windows CI 与安装包自动验收**：新增 `windows-core` CI 作业与 `windows-installer` 手动作业；新增 `tests/installer_smoke.py`，本地验证静默安装、快捷方式/协议/卸载项、URI 拉起、静默卸载与协议恢复共 22 项检查。
 - **第八轮 · 语料与可复现构建**：OCR 门禁扩展到 scan_01–05 全部 100%；`regression.py --skip-perf` 支持 Windows CI；新增 `tests/fetch_real_pdfs.py`（固定 URL + SHA-256）并复跑真实 PDF 10/10；单文件 HTML 支持 `SOURCE_DATE_EPOCH` 可复现时间戳；`build.mjs --help`；新增 `tests/run_browser_e2e.py` 一键浏览器 E2E（single 4/4、ONNX 5/5、bridge 4/4）；clippy 项目 crate 0 warning。
 - **第九轮 · 浏览器 E2E CI 与发布同步**：新增 `browser-e2e` 手动作业与 `tests/test_build_repro.py`（接入 `verify.sh`）；用最终源码重建 WASM/Web/HTML/NSIS，确定性 HTML 与 release 一致；`verify.sh` 通过（111.3s；50 页 parse 163.2ms / edit 3.3ms）。
+- **第十轮 · macOS CI**：新增 `macos-core` 标准 Runner 作业并验证通过；公开仓库 CI 在 Windows/macOS/Linux 全绿。
+- **第十一轮 · 浏览器 E2E 全覆盖**：`run_browser_e2e.py` 接入 `e2e-browser.mjs`（15/15：编辑/Portal/保存），与 single 4/4、ONNX 5/5、bridge 4/4 一起一键运行。
 
 ## 已知限制
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the local browser E2E smoke suite (single-file, ONNX layout, bridge reconnect).
+"""Run the local browser E2E smoke suite (editor, single-file, ONNX layout, bridge reconnect).
 
 Starts a temporary HTTP server for packages/web-viewport/dist and a headless
 Chromium/Edge CDP endpoint with a disposable profile, then runs the Node E2E
@@ -84,6 +84,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--browser", help="path to Chromium/Edge executable")
     parser.add_argument("--cdp-port", type=int, default=9225)
+    parser.add_argument("--skip-editor", action="store_true")
     parser.add_argument("--skip-onnx", action="store_true")
     parser.add_argument("--skip-bridge", action="store_true")
     args = parser.parse_args()
@@ -103,6 +104,7 @@ def main() -> int:
     browser_proc = None
     results = []
     try:
+        base_url = f"http://127.0.0.1:{http_port}"
         server = subprocess.Popen(
             [sys.executable, "-m", "http.server", str(http_port), "--bind", "127.0.0.1", "--directory", str(DIST)],
             stdout=subprocess.DEVNULL,
@@ -118,17 +120,18 @@ def main() -> int:
                 "--no-default-browser-check",
                 "--enable-unsafe-webgpu",
                 "--window-size=1440,900",
-                "about:blank",
+                f"{base_url}/?src=/sample.pdf",
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        base_url = f"http://127.0.0.1:{http_port}"
         if not wait_http(f"http://127.0.0.1:{args.cdp_port}/json/list", timeout=30) or not wait_http(base_url, timeout=15):
             print("browser CDP or preview server did not become ready", file=sys.stderr)
             return 1
 
         suites = []
+        if not args.skip_editor:
+            suites.append(("e2e-browser", ["node", "tests/e2e-browser.mjs", str(args.cdp_port), f"127.0.0.1:{http_port}"]))
         if SINGLE_HTML.is_file():
             suites.append(("e2e-single", ["node", "tests/e2e-single.mjs", str(args.cdp_port), str(SINGLE_HTML)]))
         else:

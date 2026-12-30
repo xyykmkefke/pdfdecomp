@@ -2,6 +2,10 @@
 
 ## v1.0.0 — 2026-12-29
 
+### Eleventh-round full browser E2E coverage
+- `tests/run_browser_e2e.py` now launches headless Chromium/Edge on `/?src=/sample.pdf` and runs `e2e-browser.mjs` (15/15: edit, reflow badge, patch commit, semantic portal, zoom/pan, multi-portal, Escape, save PDF) before single (4/4), ONNX (5/5), and bridge (4/4).
+- Added `--skip-editor`; updated tests/README and README; browser-e2e workflow_dispatch job now exercises all four suites.
+
 ### Tenth-round macOS CI
 - Added `macos-core` job on `macos-latest` (public standard runner): qpdf + Python deps, core/GPU unit tests, release CLI/MCP build, 31-fixture regression without perf gates, OCR/ONNX/bridge/multi-edit tests.
 - Repository commits now use `xyykmkefke <xyykmkefke@users.noreply.github.com>` identity (repo-local git config set).

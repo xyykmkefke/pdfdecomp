@@ -18,7 +18,7 @@ PdfDecomp 的测试与验收脚本。
 | `test_build_repro.py` | `build.mjs --help` 与 `SOURCE_DATE_EPOCH` 确定性单文件 HTML 构建校验 |
 | `render_compare.py` | hayro vs PyMuPDF 页面渲染对比 |
 | `measure_memory.py` | 解析/编辑峰值内存测量 |
-| `run_browser_e2e.py` | 本地一键浏览器 E2E 冒烟：自动启动临时 HTTP 服务 + headless Chromium/Edge，运行 single/ONNX/bridge 三套脚本并清理 |
+| `run_browser_e2e.py` | 本地一键浏览器 E2E 冒烟：自动启动临时 HTTP 服务 + headless Chromium/Edge，运行 editor/single/ONNX/bridge 四套脚本并清理 |
 | `e2e-browser.mjs` | Edge CDP 浏览器端到端（编辑、重排、Portal、保存） |
 | `e2e-onnx.mjs` | ONNX 版面 E2E（23 框、overlay、PNG） |
 | `e2e-single.mjs` | 单文件 HTML `file://` 打开与状态导出 |
