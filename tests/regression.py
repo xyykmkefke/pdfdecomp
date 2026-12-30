@@ -59,6 +59,20 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def bench_median(args: list[str], runs: int = 3) -> dict:
+    samples = [cli_json(*args) for _ in range(runs)]
+    parse = sorted(float(sample["parse_ms_avg"]) for sample in samples)[runs // 2]
+    edit = sorted(float(sample["edit_ms_avg"]) for sample in samples)[runs // 2]
+    result = dict(samples[runs // 2])
+    result["parse_ms_avg"] = parse
+    result["edit_ms_avg"] = edit
+    result["samples"] = [
+        {"parse_ms_avg": sample["parse_ms_avg"], "edit_ms_avg": sample["edit_ms_avg"]}
+        for sample in samples
+    ]
+    return result
+
+
 def qpdf_check(path: Path) -> tuple[bool, str]:
     proc = subprocess.run(
         [str(QPDF), "--check", str(path)],
@@ -325,11 +339,11 @@ def main() -> int:
     if skip_perf:
         print("\nPerformance gates skipped (--skip-perf / PDFDECOMP_SKIP_PERF=1).")
     else:
-        print("\nPerformance gates:")
-        bench_50 = cli_json("bench", str(FIXTURES / "paper_50_pages.pdf"), "--iterations", "10")
+        print("\nPerformance gates (median of 3 bench runs):")
+        bench_50 = bench_median(["bench", str(FIXTURES / "paper_50_pages.pdf"), "--iterations", "10"])
         print(
-            f"  50-page parse avg={bench_50['parse_ms_avg']:.1f}ms (gate <250ms) "
-            f"edit avg={bench_50['edit_ms_avg']:.1f}ms (gate <15ms)"
+            f"  50-page parse median={bench_50['parse_ms_avg']:.1f}ms (gate <250ms) "
+            f"edit median={bench_50['edit_ms_avg']:.1f}ms (gate <15ms)"
         )
         if bench_50["parse_ms_avg"] >= 250.0:
             failures += 1
@@ -338,19 +352,21 @@ def main() -> int:
             failures += 1
             print("  [FAIL] edit latency gate exceeded")
 
-        bench_1 = cli_json(
-            "bench",
-            str(FIXTURES / "paper_01.pdf"),
-            "--iterations",
-            "5",
-            "--block-id",
-            "59",
-            "--text",
-            "局部流式重排测试",
+        bench_1 = bench_median(
+            [
+                "bench",
+                str(FIXTURES / "paper_01.pdf"),
+                "--iterations",
+                "5",
+                "--block-id",
+                "59",
+                "--text",
+                "局部流式重排测试",
+            ]
         )
         print(
-            f"  paper_01 parse avg={bench_1['parse_ms_avg']:.1f}ms "
-            f"edit avg={bench_1['edit_ms_avg']:.1f}ms"
+            f"  paper_01 parse median={bench_1['parse_ms_avg']:.1f}ms "
+            f"edit median={bench_1['edit_ms_avg']:.1f}ms"
         )
 
     passed = sum(1 for r in results if r["status"] == "pass")
