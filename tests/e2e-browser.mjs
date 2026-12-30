@@ -186,6 +186,46 @@ try {
   check('commit toast', /已替换/.test(toast), toast);
   await cdp.screenshot('03-after-edit.png');
 
+  // Missing glyph hint: an unsupported character keeps the editor open with a visible warning.
+  const rect2 = await cdp.eval(`(() => {
+    const d = window.__pdfdecomp;
+    const blocks = d.state().blocks;
+    const b = blocks.find((x) => (x.text || '').includes('活体编辑')) || blocks.find((x) => x.block_id === 59) || blocks[0];
+    return b ? d.renderer.getBlockScreenRect(b) : null;
+  })()`);
+  if (!rect2) throw new Error('no block found for missing-glyph test');
+  await cdp.mouseClick(rect2.x + rect2.w / 2, rect2.y + rect2.h / 2, 2);
+  await waitFor(() => cdp.eval(`!!document.querySelector('.fluid-editor')`), 'fluid editor reopened');
+  await cdp.eval(`(() => {
+    const el = document.querySelector('.fluid-editor');
+    el.focus();
+    el.innerText = ${JSON.stringify(newText + '😀')};
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '😀' }));
+  })()`);
+  await cdp.keyChord(2, 'Enter', 'Enter', 13);
+  const glyphToast = await waitFor(
+    () => cdp.eval(`(() => { const t = document.getElementById('toast')?.textContent || ''; return t.includes('缺少字形') ? t : ''; })()`),
+    'missing glyph toast',
+    5000,
+  );
+  const glyphState = await cdp.eval(`(() => {
+    const ed = document.querySelector('.fluid-editor');
+    const badge = document.querySelector('.editor-badge');
+    return { open: !!ed, badge: badge?.textContent || '', cls: badge?.className || '', patchCount: window.__pdfdecomp.state().summary.patch_count };
+  })()`);
+  check(
+    'missing glyph hint',
+    glyphToast.includes('😀') && glyphState.open && glyphState.badge.includes('缺少字形') && glyphState.cls.includes('glyph-warning') && glyphState.patchCount === 1,
+    `${glyphToast} | ${JSON.stringify(glyphState)}`,
+  );
+  await cdp.screenshot('03b-missing-glyph.png');
+  await cdp.keyChord(0, 'Escape', 'Escape', 27);
+  const editorClosed = await waitFor(
+    () => cdp.eval(`!document.querySelector('.fluid-editor')`),
+    'editor closed after missing glyph cancel',
+  );
+  check('Escape cancels missing glyph edit', editorClosed === true);
+
   // Click a semantic link to open the portal.
   const linkPoint = await cdp.eval(`(() => {
     const d = window.__pdfdecomp;

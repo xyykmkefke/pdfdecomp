@@ -157,6 +157,11 @@ body {
   outline-offset: 2px;
 }
 
+.fluid-editor.glyph-warning {
+  outline: 2px dashed #f87171;
+  outline-offset: 2px;
+}
+
 .editor-badge {
   position: fixed;
   z-index: 31;
@@ -175,6 +180,11 @@ body {
   pointer-events: auto;
   border-color: #f5a524;
   color: #ffd28a;
+}
+
+.editor-badge.glyph-warning {
+  border-color: #f87171;
+  color: #fecaca;
 }
 
 .editor-badge .overflow-confirm {

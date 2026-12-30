@@ -58,6 +58,7 @@ export class FluidEditor {
     this.positionBadge();
 
     el.addEventListener('input', () => {
+      this.clearGlyphWarning();
       this.schedulePreview();
       this.positionBadge();
     });
@@ -140,8 +141,23 @@ export class FluidEditor {
     this.badge?.classList.remove('overflow-warning');
   }
 
+  private clearGlyphWarning(): void {
+    this.el?.classList.remove('glyph-warning');
+    this.badge?.classList.remove('glyph-warning');
+  }
+
+  showGlyphWarning(message: string): void {
+    if (!this.el || !this.badge) return;
+    this.clearOverflowWarning();
+    this.el.classList.add('glyph-warning');
+    this.badge.classList.add('glyph-warning');
+    this.badge.textContent = message;
+    this.positionBadge();
+  }
+
   private showOverflowWarning(): void {
     if (!this.el || !this.badge) return;
+    this.clearGlyphWarning();
     this.overflowWarning = true;
     this.el.classList.add('overflow-warning');
     this.badge.classList.add('overflow-warning');

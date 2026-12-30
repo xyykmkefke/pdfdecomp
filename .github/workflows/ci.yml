@@ -37,6 +37,7 @@ jobs:
           python tests/test_ocr_accuracy.py
           python tests/test_ocr_degraded.py
           python tests/test_ocr_multilingual.py
+          python tests/test_ocr_cjk.py
           python tests/test_multi_edit.py
       - name: Optional real PDF regression
         if: ${{ hashFiles('tests/real_pdfs/*.pdf') != '' }}
@@ -65,6 +66,7 @@ jobs:
           python tests/test_ocr_accuracy.py
           python tests/test_ocr_degraded.py
           python tests/test_ocr_multilingual.py
+          python tests/test_ocr_cjk.py
           python tests/test_layout_onnx.py
           python tests/test_bridge.py
           python tests/test_lineagefs_bridge.py
@@ -95,6 +97,7 @@ jobs:
           python tests/test_ocr_accuracy.py
           python tests/test_ocr_degraded.py
           python tests/test_ocr_multilingual.py
+          python tests/test_ocr_cjk.py
           python tests/test_layout_onnx.py
           python tests/test_bridge.py
           python tests/test_lineagefs_bridge.py

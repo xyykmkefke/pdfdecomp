@@ -100,6 +100,7 @@ let layoutDetections: Record<number, LayoutDetection[]> = {};
 let layoutStatus: { used: boolean; reason?: string } | null = null;
 let layoutOverlayVisible = false;
 let layoutProgress = '';
+let layoutProgressEvents: string[] = [];
 
 function bytesToBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.byteLength);
@@ -412,8 +413,11 @@ async function runOnnxLayout(pageIndex = 0): Promise<LayoutDetection[]> {
     lastProgressText = text;
     lastProgressAt = now;
     layoutProgress = text;
+    layoutProgressEvents.push(text);
+    if (layoutProgressEvents.length > 40) layoutProgressEvents.shift();
     updateStatus();
   };
+  layoutProgressEvents = [];
   layoutProgress = 'ONNX 准备中…';
   updateStatus();
   let result: LayoutDetectionResult;
@@ -793,6 +797,14 @@ async function bootstrap(): Promise<void> {
         return 'committed';
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
+        const missing = msg.match(/fallback font lacks glyphs[:：]\s*(.+)$/i);
+        if (missing) {
+          const chars = missing[1].trim();
+          const hint = `缺少字形：${chars} · 回退字体不支持，请改用其他字符`;
+          editor?.showGlyphWarning(hint);
+          toast(hint, 6000);
+          return 'failed';
+        }
         if (!allowShift && /insufficient vertical space|overflow/i.test(msg)) {
           return 'needs_shift';
         }
@@ -812,7 +824,7 @@ async function bootstrap(): Promise<void> {
   (window as unknown as { __pdfdecomp?: unknown }).__pdfdecomp = {
     renderer,
     editor,
-    state: () => ({ summary, pages, blocks, links, lastPatch, layoutDetections, layoutStatus, layoutOverlayVisible, lineageInfo, bridgeStatus }),
+    state: () => ({ summary, pages, blocks, links, lastPatch, layoutDetections, layoutStatus, layoutOverlayVisible, layoutProgress, layoutProgressEvents, lineageInfo, bridgeStatus }),
     uri: (blockId?: number | null) => (summary ? documentUri(summary.doc_id, blockId) : null),
     lineageUri: () => lineageInfo?.uri ?? null,
     openUri: (uri: string) => openPdfDecompUri(uri),

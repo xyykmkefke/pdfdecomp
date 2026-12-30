@@ -44,6 +44,21 @@ runtime and a clean install state.
    the ONNX model (`layoutStatus.used=true`); remove the model to verify heuristic fallback.
 3. Without a `layoutModel` query parameter, click 模型 (or 版面) and enter the model URL in
    the prompt; confirm the URL is stored in `localStorage` and reused after a reload.
+4. Built-in source check: open `/?src=/sample.pdf&layoutModel=builtin` in a browser with
+   network access. Both ModelScope and Hugging Face were verified on 2026-12-30 to return
+   HTTP 200 with CORS `*`, download with progress, verify SHA-256, cache in
+   `pdfdecomp-layout-model-v1`, and produce 23 detections. To force the Hugging Face
+   fallback, pass the Hugging Face URL as `layoutModel` (it is tried first, then ModelScope).
+   A missing model URL should show `ONNX 回退` with the HTTP/network reason in the status
+   tooltip and keep heuristic layout.
+
+## CJK OCR and missing-glyph hint
+
+1. Run `python tests/test_ocr_cjk.py`; the three Simplified Chinese cases should report
+   accuracy 1.0 and the expected glyph box counts.
+2. In the web viewport, double-click a paragraph, append an emoji such as `😀`, and press
+   `Ctrl+Enter`. The commit should fail, the editor should stay open with a red
+   `缺少字形：😀 …` badge, and `Esc` should cancel without adding a patch.
 
 ## Release verification
 

@@ -48,6 +48,23 @@ fallback path is always available and is covered by the browser E2E test.
 When detections are found, the viewer draws colored boxes and refines the
 session's layout region kinds/reading order through `apply_layout_detections`.
 
+## Built-in sources and cache
+
+`layoutModel=builtin` (also `auto`/`default`) tries the ModelScope mirror first
+and falls back to Hugging Face. Both URLs returned HTTP 200 with
+`Access-Control-Allow-Origin: *` on 2026-12-30, and both were verified
+end-to-end in headless Edge from a localhost page:
+
+- ModelScope: 23 detections in ~35 s; progress `加载运行时 → 模型下载 0–89% → 初始化会话 → 23 区域`.
+- Hugging Face: 23 detections in ~83 s; progress `加载运行时 → 模型下载 0–99% → 初始化会话 → 23 区域`.
+
+Built-in downloads verify the SHA-256 above before use, cache bytes in Cache
+Storage (`pdfdecomp-layout-model-v1`), and report download progress in the status
+pill. Missing/invalid models fall back to heuristic layout with the reason shown
+in the status tooltip (`ONNX 回退`); `tests/e2e-onnx.mjs` covers progress,
+success, and a 404 failure. The runtime (`onnxruntime-web`) still loads from the
+jsDelivr CDN by default unless `ortUrl` is provided.
+
 ## Class order
 
 `title`, `plain text`, `abandon`, `figure`, `figure_caption`, `table`,

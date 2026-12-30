@@ -3,6 +3,14 @@ use image::{Rgb, RgbImage};
 use crate::error::{PdfDecompError, Result};
 
 type SplitCandidate = (f32, f32, usize, char, char, usize, usize, usize, usize);
+type GlyphTemplate = (char, Vec<f32>, f32, f32, f32);
+
+const CJK_OCR_CHARS: &str = include_str!("../../../../assets/ocr-cjk.txt");
+const CJK_TW: usize = 32;
+const CJK_TH: usize = 40;
+const LATIN_ACCEPT_SCORE: f32 = 0.72;
+const CJK_MIN_SCORE: f32 = 0.55;
+const GLYPH_PENALTY: f32 = 0.50;
 
 #[derive(Debug, Clone)]
 pub struct OcrBox {
@@ -150,25 +158,99 @@ pub fn recognize_ascii_line(
     };
     let (tw, th) = if slope.abs() > 0.01 { (28usize, 36usize) } else { (20usize, 28usize) };
     let templates = build_templates(&font, line_font_size, tw, th);
+    let mut cjk_templates: Option<Vec<GlyphTemplate>> = None;
+    let max_merge_width = (line_font_size * 1.18).max(12.0);
+    let max_merge_gap = (line_font_size * 0.45).max(4.0);
+    let n = glyph_spans.len();
+    let mut dp = vec![f32::NEG_INFINITY; n + 1];
+    let mut choice: Vec<Option<(usize, char, f32, bool)>> = vec![None; n + 1];
+    dp[0] = 0.0;
+    for i in 0..n {
+        if dp[i] == f32::NEG_INFINITY {
+            continue;
+        }
+        let s0 = glyph_spans[i].0;
+        let mut gy0 = glyph_spans[i].2;
+        let mut gy1 = glyph_spans[i].3;
+        let mut prev_e = glyph_spans[i].1;
+        for j in i..n {
+            if j > i {
+                let (sj, ej, jy0, jy1) = glyph_spans[j];
+                let gap = sj.saturating_sub(prev_e) as f32;
+                if gap > max_merge_gap || (ej - s0) as f32 > max_merge_width {
+                    break;
+                }
+                gy0 = gy0.min(jy0);
+                gy1 = gy1.max(jy1);
+                prev_e = ej;
+            }
+            let s = s0;
+            let e = glyph_spans[j].1;
+            let width = e - s;
+            let (mut best_ch, mut best_score) = best_match(
+                &soft_d,
+                cw,
+                s,
+                e,
+                gy0,
+                gy1,
+                baseline,
+                line_font_size,
+                &templates,
+                tw,
+                th,
+            );
+            let mut cjk_best = false;
+            let aspect = width as f32 / (gy1 - gy0).max(1) as f32;
+            if best_score < LATIN_ACCEPT_SCORE && (0.15..=12.0).contains(&aspect) {
+                let cjk = cjk_templates.get_or_insert_with(|| {
+                    build_cjk_templates(&font, line_font_size, CJK_TW, CJK_TH)
+                });
+                let (cjk_ch, cjk_score) = best_match(
+                    &soft_d,
+                    cw,
+                    s,
+                    e,
+                    gy0,
+                    gy1,
+                    baseline,
+                    line_font_size,
+                    cjk,
+                    CJK_TW,
+                    CJK_TH,
+                );
+                if cjk_score >= CJK_MIN_SCORE && cjk_score > best_score + 0.06 {
+                    best_ch = cjk_ch;
+                    best_score = cjk_score;
+                    cjk_best = true;
+                }
+            }
+            let net = best_score - GLYPH_PENALTY;
+            if dp[i] + net > dp[j + 1] {
+                dp[j + 1] = dp[i] + net;
+                choice[j + 1] = Some((i, best_ch, best_score, cjk_best));
+            }
+        }
+    }
+    let mut groups = Vec::new();
+    let mut end = n;
+    while end > 0 {
+        let (start, best_ch, best_score, cjk_best) =
+            choice[end].unwrap_or((end - 1, '?', f32::MIN, false));
+        let s = glyph_spans[start].0;
+        let e = glyph_spans[end - 1].1;
+        let gy0 = glyph_spans[start..end].iter().map(|g| g.2).min().unwrap_or(0);
+        let gy1 = glyph_spans[start..end].iter().map(|g| g.3).max().unwrap_or(0);
+        groups.push((s, e, gy0, gy1, best_ch, best_score, cjk_best));
+        end = start;
+    }
+    groups.reverse();
     let mut out = Vec::new();
-    for (s, e, gy0, gy1) in glyph_spans {
-        let (best_ch, best_score) = best_match(
-            &soft_d,
-            cw,
-            s,
-            e,
-            gy0,
-            gy1,
-            baseline,
-            line_font_size,
-            &templates,
-            tw,
-            th,
-        );
+    for (s, e, gy0, gy1, best_ch, best_score, cjk_best) in groups {
         let mut split: Option<(usize, char, char, usize, usize, usize, usize)> = None;
         let mut best_cand: Option<SplitCandidate> = None;
         let width = e - s;
-        if width >= 12 && gy1 > gy0 + 7 {
+        if !cjk_best && width >= 12 && gy1 > gy0 + 7 {
             let mut col_counts = vec![0usize; width];
             for x in 0..width {
                 for y in gy0..gy1 {
@@ -275,7 +357,26 @@ pub fn recognize_ascii_line(
             push_box(s, e, gy0, gy1, ch_out);
         }
     }
+    normalize_cjk_punctuation(&mut out);
     Ok(out)
+}
+
+fn normalize_cjk_punctuation(boxes: &mut [OcrBox]) {
+    let is_cjk = |text: &str| text.chars().any(|ch| ('\u{4e00}'..='\u{9fff}').contains(&ch));
+    for i in 0..boxes.len() {
+        let mapped = match boxes[i].text.as_str() {
+            "," => "，",
+            ";" => "；",
+            ":" => "：",
+            "!" => "！",
+            _ => continue,
+        };
+        let prev_cjk = i > 0 && is_cjk(&boxes[i - 1].text);
+        let next_cjk = i + 1 < boxes.len() && is_cjk(&boxes[i + 1].text);
+        if prev_cjk || next_cjk {
+            boxes[i].text = mapped.to_string();
+        }
+    }
 }
 
 fn has_internal_row_gap(
@@ -501,14 +602,30 @@ fn deskew(ink: &[bool], soft: &[f32], cw: usize, ch: usize, slope: f32) -> (Vec<
     (ink_d, soft_d)
 }
 
-fn build_templates(font: &fontdue::Font, font_size: f32, tw: usize, th: usize) -> Vec<(char, Vec<f32>, f32, f32, f32)> {
-    let mut out = Vec::new();
-    let chars = (33u8..=126)
+fn build_templates(font: &fontdue::Font, font_size: f32, tw: usize, th: usize) -> Vec<GlyphTemplate> {
+    let chars: Vec<char> = (33u8..=126)
         .map(|code| code as char)
-        .chain((0xA1u16..=0xFF).filter(|&code| code != 0xAD).filter_map(|code| char::from_u32(code as u32)));
+        .chain((0xA1u16..=0xFF).filter(|&code| code != 0xAD).filter_map(|code| char::from_u32(code as u32)))
+        .collect();
+    build_glyph_templates(font, font_size, tw, th, &chars)
+}
+
+fn build_cjk_templates(font: &fontdue::Font, font_size: f32, tw: usize, th: usize) -> Vec<GlyphTemplate> {
+    let chars: Vec<char> = CJK_OCR_CHARS.chars().filter(|ch| !ch.is_whitespace()).collect();
+    build_glyph_templates(font, font_size, tw, th, &chars)
+}
+
+fn build_glyph_templates(
+    font: &fontdue::Font,
+    font_size: f32,
+    tw: usize,
+    th: usize,
+    chars: &[char],
+) -> Vec<GlyphTemplate> {
+    let mut out = Vec::new();
     for scale in [1.0f32, 0.9, 1.1] {
         let size = (font_size * scale).max(6.0);
-        for ch in chars.clone() {
+        for &ch in chars {
             let (metrics, bitmap) = font.rasterize(ch, size);
             if metrics.width == 0 || metrics.height == 0 {
                 continue;
