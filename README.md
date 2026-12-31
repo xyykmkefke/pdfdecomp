@@ -18,7 +18,7 @@ PdfDecomp 把 PDF 当作可执行的「活体文档」：逆向解析内容流�
 | 项目 | 内容 |
 | --- | --- |
 | 项目名 | PdfDecomp · 活体 PDF 逆向排版引擎 |
-| 版本 | v0.1.3 |
+| 版本 | v0.1.4 |
 | 仓库位置 | 工作区子目录 `pdfdecomp/` |
 | 状态 | 核心、Web/扩展/桌面/单文件/MCP/桥接/ONNX/CJK OCR 与可搜索 OCR 文本层完成，已完成十七轮打磨与构建/CI/测试覆盖收尾 |
 | 交付形态 | Rust 内核 + WASM + WebGPU 视口 + Edge 扩展 + Tauri 桌面壳 + 单文件 HTML + MCP/CLI |
@@ -204,7 +204,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 npx -y @tauri-apps/cli@2 build --bundles nsis
 ```
 
-产物位于 `packages/shell-desktop/src-tauri/target/release/bundle/nsis/PdfDecomp_0.1.3_x64-setup.exe`，已复制到 `packages/shell-desktop/dist/` 与 `release/`。
+产物位于 `packages/shell-desktop/src-tauri/target/release/bundle/nsis/PdfDecomp_0.1.4_x64-setup.exe`，已复制到 `packages/shell-desktop/dist/` 与 `release/`。
 
 ### 5. 单文件 HTML 打包
 
@@ -232,7 +232,7 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 
 - 许可证：MIT（见 `LICENSE`）；第三方依赖许可见 `THIRD_PARTY_NOTICES.md`。
 - 推送 `v*` tag 自动触发 `.github/workflows/release.yml`：在 Windows 标准 Runner 构建 WASM/Web/HTML/NSIS，运行 release smoke 与 installer smoke，并创建 GitHub Release，上传安装包、单文件 HTML 与 `SHA256SUMS.txt`。
-- 示例：`git tag v0.1.3 && git push origin v0.1.3`。
+- 示例：`git tag v0.1.4 && git push origin v0.1.4`。
 - 手工验收清单见 `docs/manual-verification.md`。
 
 ## 验证结果
@@ -305,7 +305,7 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - 扫描页 OCR 为轻量模板匹配（ASCII + Latin-1 重音字符 + 常用 3500 汉字与中文标点，主集 2000 字 + 扩展集 1500 字低分二次匹配；页级 Latin/CJK 模板缓存与预计算范数；行内 Otsu 阈值、逐行字号估计、双线性去斜、投影斜率细化、自适应模板分辨率、投影跨段 DP 合并 CJK 部件、粘连字形拆分、i/I 点隙判别、中文标点上下文归一化）；scan_01–05 字符准确率均为 100%（343 框；阈值 99.5%/99.5%/99.5%/99%/99%），Latin-1 基础句 100%、扩展词 81–86%，退化扫描（低对比度/模糊/JPEG）98.5–99.7%；简体中文 8 个用例（常用字、中英数字混排、带标点长句、扩展字、4 行页、低对比度/模糊/JPEG）均 100%；10 行基准 36/48/60px 全部精确匹配（36px 通过低置信度上下文修正解决已知 第→雨 混淆，其他低分辨率混淆仍可能出现）；模板仅覆盖常用 3500 汉字与中文标点，生僻字/繁体字可能回退或识别为相近字；已修复倾斜样本中 `re`/`ro`/`ri` 合并字形误判为 `m`/`h` 的问题，并过滤超大低置信度噪声框；扫描页修补结果会以增量更新替换图像 XObject 并随 `Ctrl+S` 保存。
 - 溢出吸收：Tier 1 间距下限为原间距 65%；Tier 2 字号/行距按 98%/96%/94%/92% 逐级缩放；Tier 3 在编辑器显示琥珀色虚线预警与「向下顺延并提交」按钮。
 - 长文本编辑触发 Cassowary 兄弟段落顺移时，仅移动同区域文本块；跨区域（如表格）重叠由硬裁剪边界保护，空间不足时返回错误。
-- Tauri 壳已完成 `cargo check`、release 构建与 NSIS 安装包构建；预编译二进制位于 `packages/shell-desktop/dist/pdfdecomp-desktop.exe`，安装包位于 `packages/shell-desktop/dist/PdfDecomp_0.1.3_x64-setup.exe` 与 `release/`。已验证 `HKCU\Software\Classes\pdfdecomp` 注册与 `pdfdecomp://open?...` URI 拉起（进程响应、窗口标题正确）；`save_pdf` 临时目录单测通过。
+- Tauri 壳已完成 `cargo check`、release 构建与 NSIS 安装包构建；预编译二进制位于 `packages/shell-desktop/dist/pdfdecomp-desktop.exe`，安装包位于 `packages/shell-desktop/dist/PdfDecomp_0.1.4_x64-setup.exe` 与 `release/`。已验证 `HKCU\Software\Classes\pdfdecomp` 注册与 `pdfdecomp://open?...` URI 拉起（进程响应、窗口标题正确）；`save_pdf` 临时目录单测通过。
 - 仓库已配置 GitHub 公开远端 `https://github.com/xyykmkefke/pdfdecomp`（`origin`/`main`）与 GitHub Actions CI（`windows-core`、`macos-core`、`core-and-regression`、`wasm-and-web`，以及 `workflow_dispatch`/每日定时触发的 `windows-installer`/`real-pdfs`/`browser-e2e` 可选任务）；另有每周定时 + 手动触发的 `audit.yml`（cargo audit + npm audit）、`ci-retry.yml`（push CI 仅因作业被取消时自动重跑，最多 3 次尝试），以及 `ci.yml` 每日 18:00 UTC 定时运行真实 PDF/浏览器 E2E/Windows 安装包 smoke。未创建 PR。`macos-core` 偶发 Runner 排队取消，重跑后已验证通过（run 52746745025）；可用 `python scripts/rerun_ci.py` 自动重跑失败/取消作业。真实 PDF 语料可用 `python tests/fetch_real_pdfs.py` 下载到忽略目录 `tests/real_pdfs/` 后复跑。
 - 新增 CLI 子命令：`ocr-layer`（OCR 扫描页并写入可搜索文本层）、`extract-text`（提取页面文本，含不可见 OCR 层）、`layout-detect`（解码 ONNX 输出 JSON）、`bridge`（探测本地桥端点）；桌面壳注册 `pdfdecomp://` 协议并监听深链；`tests/measure_memory.py` 可测峰值内存。
 - 其他脚本：`tests/test_bridge.py`（6/6）、`tests/test_lineagefs_bridge.py`（只读 auth/resolve/read 796 B；隔离临时 daemon 写回 57,118 B 通过）、`tests/test_multi_edit.py`（5 轮 qpdf 通过）、`tests/test_ocr_accuracy.py`（scan_01–05 均 100%）、`tests/test_ocr_cjk.py`（8/8 均 100%）、`tests/test_ocr_layer.py`（11/11）、`tests/test_tooling.py`（全部通过）、`tests/bench_ocr_cjk.py`（信息性基准）、`tests/installer_smoke.py`（Windows 22/22）、`tests/fetch_real_pdfs.py`（10 份固定 SHA-256 校验）、`tests/e2e-onnx.mjs`（12/12）、`tests/e2e-browser.mjs`（17/17）、`tests/e2e-single.mjs`（4/4）、`tests/e2e-ocr-cjk.mjs`（4/4）、`tests/e2e-ocr-scan.mjs`（19/19）、`tests/e2e-extension.mjs`（7/7）、`tests/e2e-bridge.mjs`（4/4）、`tests/render_compare.py`（hayro vs PyMuPDF MAE 1.46–3.28）、`tests/release_smoke.py`（16/16）。

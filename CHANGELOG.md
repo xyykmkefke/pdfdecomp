@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.4 — 2026-12-31
+
+### Highlights
+- In-app text search/copy/export for born-digital and OCR-layer text: `Ctrl+F` search with cross-page match count and jump, copy current page text, export full TXT; backed by core `extract_page_text`, CLI `extract-text`, and WASM `get_page_text`.
+- Third-party invisible OCR layers (`Tr 3`) are stripped before appending PdfDecomp's own layer, so existing OCRmyPDF-style layers are replaced rather than duplicated; rendering stays pixel-identical.
+- `tests/test_ocr_layer.py` 11/11, `e2e-ocr-scan.mjs` 19/19; local verify 272.7s pass.
+
 ## Eighteenth-round polish — 2026-12-31
 
 ### In-app text search, copy/export, and third-party OCR layer replacement
