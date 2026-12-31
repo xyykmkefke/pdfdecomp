@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.6 — 2026-12-31
+
+### Highlights
+- Includes rotation-aware text-line extraction and `extract-text --lines` from main after v0.1.5, plus the macOS-stable OCR geometry tests.
+- Added a 120-page large-document performance/memory gate, realistic scan OCR variants (skew/noise/lower DPI), mock LineageFS daemon protocol coverage, and fallback-font coverage checks for the full OCR charset.
+- Prepared environment-limit solutions: optional Authenticode signing script/workflow, CI job that removes WebView2 and verifies installer bootstrap, and Windows/macOS browser E2E matrix; accepted upstream unmaintained advisories documented in `.cargo/audit.toml`.
+- Local verify 256.4s pass (core 37/37, GPU 7/7, regression 31/31, OCR scan 100%, real-scan variants 5/5, large-document 3/3, mock LineageFS 3/3, release smoke 16/16, reproducible build); local 0.1.6 installer smoke 22/22.
+
 ## Twentieth-round polish — 2026-12-31
 
 ### Large-document gates, scan variants, dependency/font coverage, and environment workarounds
