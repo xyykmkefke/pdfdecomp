@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.5 — 2026-12-31
+
+### Highlights
+- In-app search now navigates every match (`Enter`/`Shift+Enter`), highlights all matches and the active match on the canvas, and centers the active match; backed by core `extract_page_text_lines` (UTF-16 offsets + glyph boxes) and WASM `get_page_text_lines`.
+- OCR text layers now follow the actual image XObject placement transform (offset, scaled, and rotated images) instead of assuming a full-page MediaBox image; rendering remains pixel-identical.
+- `tests/test_ocr_layer.py` 13/13, `e2e-ocr-scan.mjs` 22/22; local verify 402.8s pass; local 0.1.5 installer smoke 22/22.
+
 ## Nineteenth-round polish — 2026-12-31
 
 ### Search highlighting/navigation and OCR text-layer geometry
