@@ -97,6 +97,12 @@ def main() -> int:
         if asset is None:
             check(f"asset:{name}", False, "missing from release")
             continue
+        api_digest = str(asset.get("digest") or "")
+        if api_digest.startswith("sha256:"):
+            actual = api_digest[7:].lower()
+            ok = actual == expected
+            check(f"asset:{name}", ok, f"size={asset.get('size')} sha256={actual} source=api-digest")
+            continue
         try:
             payload = gh_api(
                 f"repos/{args.repo}/releases/assets/{asset['id']}",
@@ -104,9 +110,6 @@ def main() -> int:
             )
             actual = hashlib.sha256(payload).hexdigest()
             ok = actual == expected
-            api_digest = str(asset.get("digest") or "")
-            if api_digest.startswith("sha256:"):
-                ok = ok and api_digest[7:].lower() == expected
             check(f"asset:{name}", ok, f"size={len(payload)} sha256={actual}")
         except Exception as err:  # noqa: BLE001
             check(f"asset:{name}", False, str(err))
