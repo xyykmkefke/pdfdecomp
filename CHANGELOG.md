@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.3 — 2026-12-31
+
+### Highlights
+- Searchable OCR text layer for scanned PDFs: invisible `3 Tr` text stream appended via incremental update with fallback font subset + ToUnicode CMap, `Tz` fitting, idempotent replacement, and pixel-identical rendering; CLI `ocr-layer`, WASM `add_ocr_text_layer`, automatic web OCR layer write/update.
+- Batch OCR (`OCR 全部扫描页`) for multi-page scanned PDFs; low-confidence amber boxes/toast/repair-prompt percentages; Chinese scanned PDF two-line repair exported and verified with qpdf.
+- 36px Chinese OCR benchmark now exact across 36/48/60px (conservative low-confidence context fix for `雨`→`第` before numerals/page units); core tests 36, `test_ocr_layer.py` 8/8, browser `e2e-ocr-scan.mjs` 14/14.
+- CI: nightly schedule runs real-PDF, browser E2E, and Windows installer smoke; `ci-retry.yml` handles cancelled-only push runs.
+
 ## Seventeenth-round polish — 2026-12-31
 
 ### Searchable OCR text layer and batch OCR

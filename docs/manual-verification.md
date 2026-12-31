@@ -6,7 +6,7 @@ checks still need a clean machine or real hardware.
 ## Clean Windows VM / Windows Sandbox
 
 1. Confirm WebView2 is absent (or use a clean Windows image without it).
-2. Run `release/PdfDecomp_0.1.2_x64-setup.exe /S` and verify the WebView2 bootstrap or
+2. Run `release/PdfDecomp_0.1.3_x64-setup.exe /S` and verify the WebView2 bootstrap or
    installer behavior, install directory `%LOCALAPPDATA%\PdfDecomp`, shortcuts, and
    `pdfdecomp://` protocol registration.
 3. Launch via `pdfdecomp://open` and confirm the window opens and renders.
@@ -77,7 +77,7 @@ runtime and a clean install state.
 
 1. Confirm `release/SHA256SUMS.txt` matches downloaded release assets.
 2. Run `python tests/release_smoke.py` and `python tests/installer_smoke.py` (Windows).
-3. Run `python tests/verify_release_assets.py --tag v0.1.2` to re-download and verify the
+3. Run `python tests/verify_release_assets.py --tag v0.1.3` to re-download and verify the
    published GitHub Release assets against `SHA256SUMS.txt`.
 4. If a macOS CI job is cancelled while queued, run `python scripts/rerun_ci.py` (or
    `gh run rerun <id> --failed`); `ci-retry.yml` also retries cancelled-only push runs
