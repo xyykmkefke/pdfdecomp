@@ -1,0 +1,8 @@
+[advisories]
+# Accepted upstream unmaintained advisories with no fixed release available.
+# RUSTSEC-2024-0436: `paste` is pulled in by wgpu 22 -> metal on macOS only.
+# RUSTSEC-2026-0192: `ttf-parser` is used directly and via fontdue for font metrics.
+ignore = [
+    "RUSTSEC-2024-0436",
+    "RUSTSEC-2026-0192",
+]

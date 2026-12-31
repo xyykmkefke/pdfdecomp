@@ -86,6 +86,13 @@ def build(src: Path, dst: Path, weight: int = 400) -> None:
         unicodes.update(range(lo, hi + 1))
     unicodes.update(ord(c) for c in load_common_chars())
     unicodes.update(ord(c) for c in RARE)
+    assets = Path(__file__).resolve().parent.parent / "assets"
+    for charset_name in ("ocr-cjk.txt", "ocr-cjk-extra.txt"):
+        charset = assets / charset_name
+        if charset.exists():
+            unicodes.update(
+                ord(ch) for ch in charset.read_text(encoding="utf-8") if not ch.isspace()
+            )
     fixture_script = Path(__file__).with_name("generate_fixtures.py")
     if fixture_script.exists():
         for ch in fixture_script.read_text(encoding="utf-8"):

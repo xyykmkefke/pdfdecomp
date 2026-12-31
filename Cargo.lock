@@ -1967,7 +1967,7 @@ dependencies = [
 
 [[package]]
 name = "pdfdecomp-core"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "allsorts",
  "cassowary",
@@ -1993,7 +1993,7 @@ dependencies = [
 
 [[package]]
 name = "pdfdecomp-gpu"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "bytemuck",
  "pdfdecomp-core",
@@ -2005,7 +2005,7 @@ dependencies = [
 
 [[package]]
 name = "pdfdecomp-mcp"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "base64",
  "clap",
@@ -2017,7 +2017,7 @@ dependencies = [
 
 [[package]]
 name = "pdfdecomp-wasm"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "image",
  "pdfdecomp-core",

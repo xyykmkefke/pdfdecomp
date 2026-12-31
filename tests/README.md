@@ -13,6 +13,9 @@ PdfDecomp 的测试与验收脚本。
 | `test_ocr_multilingual.py` | Latin-1 重音字符 OCR（Café/Straße/façade 等） |
 | `test_ocr_cjk.py` | 简体中文 OCR（常用字、中英数字混排、标点、扩展字、4 行页、低对比度/模糊/JPEG；8 个用例） |
 | `test_ocr_layer.py` | 可搜索 OCR 文本层（中英文提取、CLI 提取、qpdf 校验、重复 OCR/第三方层替换、偏移/旋转图像几何、渲染像素不变；13 项） |
+| `test_ocr_real_scan.py` | 真实扫描退化变体（倾斜 0.8°/1.5°、传感器噪声、0.75 降采样、倾斜扫描文本层；5 项） |
+| `test_large_document.py` | 120 页大文档解析/编辑/全文提取延迟与峰值内存门禁（3 项） |
+| `test_lineagefs_mock.py` | 自包含 LineageFS 模拟 daemon：发现/只读/写回协议测试（3 项） |
 | `test_tooling.py` | 工具链检查（OCR 字符集可复现、`rerun_ci.py --help`、`verify.sh`/E2E 脚本语法） |
 | `bench_ocr_cjk.py` | 10 行中文 OCR 信息性基准（36/48/60px 耗时与精确匹配） |
 | `test_layout_onnx.py` | DocLayout-YOLO 输出解码离线回归 |

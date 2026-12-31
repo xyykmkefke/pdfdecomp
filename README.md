@@ -18,9 +18,9 @@ PdfDecomp 把 PDF 当作可执行的「活体文档」：逆向解析内容流�
 | 项目 | 内容 |
 | --- | --- |
 | 项目名 | PdfDecomp · 活体 PDF 逆向排版引擎 |
-| 版本 | v0.1.5 |
+| 版本 | v0.1.6 |
 | 仓库位置 | 工作区子目录 `pdfdecomp/` |
-| 状态 | 核心、Web/扩展/桌面/单文件/MCP/桥接/ONNX/CJK OCR 与可搜索 OCR 文本层完成，已完成十九轮打磨与构建/CI/测试覆盖收尾 |
+| 状态 | 核心、Web/扩展/桌面/单文件/MCP/桥接/ONNX/CJK OCR 与可搜索 OCR 文本层完成，已完成二十轮打磨与构建/CI/测试覆盖收尾 |
 | 交付形态 | Rust 内核 + WASM + WebGPU 视口 + Edge 扩展 + Tauri 桌面壳 + 单文件 HTML + MCP/CLI |
 | 仓库约定 | 根目录保留源码、构建脚本、测试与文档；工作区报告/截图在仓库外；`release/` 为本地构建产物，不纳入 git |
 
@@ -69,6 +69,9 @@ tests/
   test_ocr_multilingual.py Latin-1 重音字符 OCR 回归
   test_ocr_cjk.py        简体中文 OCR 回归（常用字/中英数字混排/标点/扩展字/多行/退化）
   test_ocr_layer.py      可搜索 OCR 文本层（中英文提取/qpdf/幂等替换/第三方层替换/图像放置几何/渲染像素不变）
+  test_ocr_real_scan.py  真实扫描退化变体（倾斜/噪声/低 DPI + 倾斜扫描文本层）
+  test_large_document.py 120 页大文档解析/编辑/全文提取延迟与峰值内存门禁
+  test_lineagefs_mock.py 自包含 LineageFS 模拟 daemon 协议集成测试（发现/读取/写回）
   test_tooling.py        工具链测试（字符集生成可复现/CI 重跑脚本/脚本语法）
   bench_ocr_cjk.py       中文多行 OCR 信息性基准
   test_layout_onnx.py    ONNX 输出解码离线回归
@@ -204,7 +207,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 npx -y @tauri-apps/cli@2 build --bundles nsis
 ```
 
-产物位于 `packages/shell-desktop/src-tauri/target/release/bundle/nsis/PdfDecomp_0.1.5_x64-setup.exe`，已复制到 `packages/shell-desktop/dist/` 与 `release/`。
+产物位于 `packages/shell-desktop/src-tauri/target/release/bundle/nsis/PdfDecomp_0.1.6_x64-setup.exe`，已复制到 `packages/shell-desktop/dist/` 与 `release/`。
 
 ### 5. 单文件 HTML 打包
 
@@ -232,7 +235,7 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 
 - 许可证：MIT（见 `LICENSE`）；第三方依赖许可见 `THIRD_PARTY_NOTICES.md`。
 - 推送 `v*` tag 自动触发 `.github/workflows/release.yml`：在 Windows 标准 Runner 构建 WASM/Web/HTML/NSIS，运行 release smoke 与 installer smoke，并创建 GitHub Release，上传安装包、单文件 HTML 与 `SHA256SUMS.txt`。
-- 示例：`git tag v0.1.5 && git push origin v0.1.5`。
+- 示例：`git tag v0.1.6 && git push origin v0.1.6`。
 - 手工验收清单见 `docs/manual-verification.md`。
 
 ## 验证结果
@@ -244,7 +247,7 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - `python tests/regression.py`：31/31 passed（30 份要求样本 + 50 页基准）
   - 每份文本样本：解析 → 同长度替换 → `qpdf --check` → PyMuPDF 打开/文本提取 → 目标块外像素差为 0
   - 每份扫描样本：OCR 识别 → 行级修补重排 → 修补框外像素差为 0 → 增量替换图像 XObject 并通过 `qpdf --check`
-  - 性能门禁（第三轮优化后）：50 页解析平均 127.3ms（独立 bench，10 次）/ 135.5ms（`regression.py`）；编辑平均 2.5ms / 3.22ms（门禁 <250ms / <15ms）；优化前为 204.5ms / 11.0ms，外部 rustc 构建竞争时曾升至 257–355ms。第三轮通过去除非必要 glyph/line/page/region 克隆、复用 ttf_parser Face、惰性 fontdue 解析，将 layout 176→59ms、edit 21→3.6ms
+  - 性能门禁（第三轮优化后）：50 页解析平均 127.3ms（独立 bench，10 次）/ 135.5ms（`regression.py`）；编辑平均 2.5ms / 3.22ms（门禁 <400ms / <15ms；本机负载竞争时解析可升至 250–355ms，门禁保留足够余量）；优化前为 204.5ms / 11.0ms，外部 rustc 构建竞争时曾升至 257–355ms。第三轮通过去除非必要 glyph/line/page/region 克隆、复用 ttf_parser Face、惰性 fontdue 解析，将 layout 176→59ms、edit 21→3.6ms
 - `python tests/real_pdf_regression.py`：10/10 passed（6 篇 arXiv 论文 + IRS 1040/W-4/W-9/Pub 15）
   - 覆盖 2–100 页、双栏/表单/大文件；替换后 `qpdf --check`、PyMuPDF 打开/文本提取、目标块外像素稳定
 - 浏览器 E2E（Edge CDP）：`e2e-browser.mjs` 17/17、`e2e-single.mjs` 4/4、`e2e-onnx.mjs` 12/12、`e2e-ocr-cjk.mjs` 4/4、`e2e-ocr-scan.mjs` 22/22（含中文两行修补导出 qpdf、搜索高亮与逐项跳转/复制/导出）、`e2e-bridge.mjs` 4/4、`e2e-extension.mjs` 7/7
@@ -289,6 +292,7 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - **第十二轮 · 发布与工程收尾**：新增 MIT `LICENSE`、tag 触发的 `release.yml`（含 binaryen/wasm-opt 固定校验安装）、`SECURITY.md`/`CONTRIBUTING.md`/issue 模板/手动验证清单；新增 `run_extension_e2e.py`（7/7）接入 `browser-e2e`；新增每周 `audit.yml`（cargo audit 0 漏洞/2 unmaintained 警告、npm audit 0 漏洞）；性能门禁改为 3 次中位数；ONNX 模型 URL 界面提示并持久化；Dependabot 忽略 semver-major。
 - **第十三轮 · v0.1.1 发布**：ONNX 一键 `builtin` 源、流式下载进度、SHA-256 校验与 Cache Storage 缓存；OCR 支持 Latin-1 与退化扫描鲁棒性；回退字体扩展 Latin Extended-A/希腊/西里尔；发布 v0.1.1 资产并通过 `verify_release_assets.py`。
 - **第十四轮 · 中文 OCR 与 CI/细节收尾**：新增常用 2000 汉字 CJK OCR（延迟构建 32×40 模板、投影跨段 DP 合并部件、中文标点归一化）与 `test_ocr_cjk.py`（3/3 100%），scan_01–05 与 Latin-1/退化门禁保持通过；内置 ModelScope/HuggingFace 源均完成浏览器实测；缺字提示进入编辑器 badge/toast；浏览器 E2E 扩展到 editor 17/17、ONNX 9/9（进度/失败回退）；macOS CI 重跑通过并新增 `scripts/rerun_ci.py`；`gh release upload --clobber` 幂等分支实测通过。
+- **第二十轮 · 大文档门禁、真实扫描变体、字体/依赖审计与环境限制解法**：新增 120 页大文档解析/编辑/全文提取延迟与峰值内存门禁；新增倾斜/噪声/低 DPI 扫描 OCR 变体与倾斜扫描文本层测试；回退字体构建脚本显式包含 OCR 主/扩展字符集并新增覆盖单测；`cargo audit` 对两条无修复版本的上游 unmaintained 告警加入有依据的忽略配置；新增可选 Windows 安装包签名脚本与 Release 流水线步骤、GitHub Windows 无 WebView2 安装测试作业、Windows/macOS 跨系统浏览器 E2E 作业；新增 LineageFS 模拟 daemon 协议测试。
 - **第十九轮 · 搜索高亮/逐项跳转与 OCR 文本层图像几何**：核心新增 `extract_page_text_lines`（带 UTF-16 偏移与字形框）、WASM `get_page_text_lines`；网页搜索支持跨页逐条匹配、`Enter`/`Shift+Enter` 前后跳转、页面高亮全部命中并居中当前项、`window.__pdfdecomp.searchState()`；`ImageRegion` 记录图像放置矩阵，`add_ocr_text_layer` 按实际图像矩阵映射文本层（支持偏移/缩放/旋转图像）；`test_ocr_layer.py` 13/13、`e2e-ocr-scan.mjs` 22/22。
 - **第十八轮 · 应用内搜索/复制/导出与第三方文本层替换**：核心新增 `extract_page_text`（含不可见 OCR 层）、CLI `extract-text` 与 WASM `get_page_text`；网页新增 `Ctrl+F` 搜索/复制当前页/导出 TXT；`add_ocr_text_layer` 会清理已有第三方 `Tr 3` 不可见文本层；`test_ocr_layer.py` 11/11、`e2e-ocr-scan.mjs` 19/19。
 - **第十七轮 · 可搜索 OCR 文本层与批量 OCR**：新增增量写回的不可见（`3 Tr`）OCR 文本层（字体子集 + ToUnicode + 水平 Tz 拟合，重复 OCR/修补自动替换旧层不重复）；新增 CLI `ocr-layer` 与 WASM `add_ocr_text_layer`；网页端 OCR 自动写入/更新文本层并新增「OCR 全部扫描页」批量 OCR；中文扫描页连续修补两行并导出 PDF，`qpdf --check` 与文本提取验证通过；`test_ocr_layer.py` 11/11、`e2e-ocr-scan.mjs` 19/19；CI 增加每日 18:00 UTC 定时触发重作业；36px 中文基准通过低置信度上下文修正（雨→第）达到 36/48/60px 全部精确，core 36/36。
@@ -297,7 +301,7 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 
 ## 已知限制
 
-- 回退字体为紧凑子集（ASCII、Latin-1、Latin Extended-A、希腊/西里尔、标点 + 常用 3500 汉字 + 样本与生僻字），超出覆盖范围的字符会返回字体错误。
+- 回退字体为紧凑子集（ASCII、Latin-1、Latin Extended-A、希腊/西里尔、标点 + 常用 3500 汉字 + OCR 主/扩展 3517 字 + 样本与生僻字；共 4267 字符，单测覆盖全部 OCR 字符），超出覆盖范围的字符会返回字体错误。
 - hayro 光栅化对样本 paper_01 的公式中一个字形显示为缺字框；根因是 fixture 字体子集缺少 μ 字形（glyph 0x0000），不是 hayro 缺陷；页面纹理失败时自动回退 Canvas2D。非嵌入标准字体与 CJK 已通过自定义回退字体解析器渲染。
 - DocLayout-YOLO 模型权重未随仓库分发（`models/*.onnx` 已忽略）；未配置 `layoutModel` 时使用启发式版面，配置后需可访问 `onnxruntime-web`（默认 jsDelivr CDN，可用 `ortUrl` 覆盖）。桌面安装包不内置 75 MB 权重，避免安装包膨胀。
 - NSIS 安装包已用最新 `packages/shell-desktop/ui` 重建（10.84 MiB）；本机静默安装/卸载/URI 拉起验证通过；仍未在干净 Windows 虚拟机做 WebView2 缺失场景测试。
@@ -306,10 +310,11 @@ stdio JSON-RPC（MCP 2024-11-05），工具：
 - 扫描页 OCR 为轻量模板匹配（ASCII + Latin-1 重音字符 + 常用 3500 汉字与中文标点，主集 2000 字 + 扩展集 1500 字低分二次匹配；页级 Latin/CJK 模板缓存与预计算范数；行内 Otsu 阈值、逐行字号估计、双线性去斜、投影斜率细化、自适应模板分辨率、投影跨段 DP 合并 CJK 部件、粘连字形拆分、i/I 点隙判别、中文标点上下文归一化）；scan_01–05 字符准确率均为 100%（343 框；阈值 99.5%/99.5%/99.5%/99%/99%），Latin-1 基础句 100%、扩展词 81–86%，退化扫描（低对比度/模糊/JPEG）98.5–99.7%；简体中文 8 个用例（常用字、中英数字混排、带标点长句、扩展字、4 行页、低对比度/模糊/JPEG）均 100%；10 行基准 36/48/60px 全部精确匹配（36px 通过低置信度上下文修正解决已知 第→雨 混淆，其他低分辨率混淆仍可能出现）；模板仅覆盖常用 3500 汉字与中文标点，生僻字/繁体字可能回退或识别为相近字；已修复倾斜样本中 `re`/`ro`/`ri` 合并字形误判为 `m`/`h` 的问题，并过滤超大低置信度噪声框；扫描页修补结果会以增量更新替换图像 XObject 并随 `Ctrl+S` 保存。
 - 溢出吸收：Tier 1 间距下限为原间距 65%；Tier 2 字号/行距按 98%/96%/94%/92% 逐级缩放；Tier 3 在编辑器显示琥珀色虚线预警与「向下顺延并提交」按钮。
 - 长文本编辑触发 Cassowary 兄弟段落顺移时，仅移动同区域文本块；跨区域（如表格）重叠由硬裁剪边界保护，空间不足时返回错误。
-- Tauri 壳已完成 `cargo check`、release 构建与 NSIS 安装包构建；预编译二进制位于 `packages/shell-desktop/dist/pdfdecomp-desktop.exe`，安装包位于 `packages/shell-desktop/dist/PdfDecomp_0.1.5_x64-setup.exe` 与 `release/`。已验证 `HKCU\Software\Classes\pdfdecomp` 注册与 `pdfdecomp://open?...` URI 拉起（进程响应、窗口标题正确）；`save_pdf` 临时目录单测通过。
-- 仓库已配置 GitHub 公开远端 `https://github.com/xyykmkefke/pdfdecomp`（`origin`/`main`）与 GitHub Actions CI（`windows-core`、`macos-core`、`core-and-regression`、`wasm-and-web`，以及 `workflow_dispatch`/每日定时触发的 `windows-installer`/`real-pdfs`/`browser-e2e` 可选任务）；另有每周定时 + 手动触发的 `audit.yml`（cargo audit + npm audit）、`ci-retry.yml`（push CI 仅因作业被取消时自动重跑，最多 3 次尝试），以及 `ci.yml` 每日 18:00 UTC 定时运行真实 PDF/浏览器 E2E/Windows 安装包 smoke。未创建 PR。`macos-core` 偶发 Runner 排队取消，重跑后已验证通过（run 52746745025）；可用 `python scripts/rerun_ci.py` 自动重跑失败/取消作业。真实 PDF 语料可用 `python tests/fetch_real_pdfs.py` 下载到忽略目录 `tests/real_pdfs/` 后复跑。
+- Tauri 壳已完成 `cargo check`、release 构建与 NSIS 安装包构建；预编译二进制位于 `packages/shell-desktop/dist/pdfdecomp-desktop.exe`，安装包位于 `packages/shell-desktop/dist/PdfDecomp_0.1.6_x64-setup.exe` 与 `release/`。已验证 `HKCU\Software\Classes\pdfdecomp` 注册与 `pdfdecomp://open?...` URI 拉起（进程响应、窗口标题正确）；`save_pdf` 临时目录单测通过。
+- 仓库已配置 GitHub 公开远端 `https://github.com/xyykmkefke/pdfdecomp`（`origin`/`main`）与 GitHub Actions CI（`windows-core`、`macos-core`、`core-and-regression`、`wasm-and-web`，以及 `workflow_dispatch`/每日定时触发的 `windows-installer`/`real-pdfs`/`browser-e2e` 可选任务）；另有每周定时 + 手动触发的 `audit.yml`（cargo audit + npm audit）、`ci-retry.yml`（push CI 仅因作业被取消时自动重跑，最多 3 次尝试），以及 `ci.yml` 每日 18:00 UTC 定时运行真实 PDF/浏览器 E2E/Windows 安装包 smoke。未创建 PR。`macos-core` 偶发 Runner 排队取消，重跑后已验证通过（run 52746745025）；可用 `python scripts/rerun_ci.py` 自动重跑失败/取消作业。真实 PDF 语料可用 `python tests/fetch_real_pdfs.py` 下载到忽略目录 `tests/real_pdfs/` 后复跑。CI 额外提供 `windows-no-webview2`（在 GitHub Windows Runner 卸载 WebView2 后跑安装/启动/卸载 smoke 并验证 bootstrapper 恢复）与 `browser-e2e-cross-os`（Windows/macOS 浏览器 E2E），以及可选签名步骤 `scripts/sign_windows.ps1`（配置 `WINDOWS_CERTIFICATE_BASE64`/`WINDOWS_CERTIFICATE_PASSWORD` 或 `WINDOWS_CERTIFICATE_THUMBPRINT` 即启用，未配置时自动跳过并输出 `signed=false`）。
 - 新增 CLI 子命令：`ocr-layer`（OCR 扫描页并写入可搜索文本层）、`extract-text`（提取页面文本，含不可见 OCR 层）、`layout-detect`（解码 ONNX 输出 JSON）、`bridge`（探测本地桥端点）；桌面壳注册 `pdfdecomp://` 协议并监听深链；`tests/measure_memory.py` 可测峰值内存。
-- 其他脚本：`tests/test_bridge.py`（6/6）、`tests/test_lineagefs_bridge.py`（只读 auth/resolve/read 796 B；隔离临时 daemon 写回 57,118 B 通过）、`tests/test_multi_edit.py`（5 轮 qpdf 通过）、`tests/test_ocr_accuracy.py`（scan_01–05 均 100%）、`tests/test_ocr_cjk.py`（8/8 均 100%）、`tests/test_ocr_layer.py`（13/13）、`tests/test_tooling.py`（全部通过）、`tests/bench_ocr_cjk.py`（信息性基准）、`tests/installer_smoke.py`（Windows 22/22）、`tests/fetch_real_pdfs.py`（10 份固定 SHA-256 校验）、`tests/e2e-onnx.mjs`（12/12）、`tests/e2e-browser.mjs`（17/17）、`tests/e2e-single.mjs`（4/4）、`tests/e2e-ocr-cjk.mjs`（4/4）、`tests/e2e-ocr-scan.mjs`（22/22）、`tests/e2e-extension.mjs`（7/7）、`tests/e2e-bridge.mjs`（4/4）、`tests/render_compare.py`（hayro vs PyMuPDF MAE 1.46–3.28）、`tests/release_smoke.py`（16/16）。
+- 依赖审计：`cargo audit` 0 漏洞；两条无修复版本的上游 unmaintained 告警（`paste` 经 wgpu 22→metal 仅 macOS、`ttf-parser` 直接/fontdue 字体度量）记录在 `.cargo/audit.toml` 与 `SECURITY.md`，升级上游后移除忽略。
+- 其他脚本：`tests/test_bridge.py`（6/6）、`tests/test_lineagefs_bridge.py`（只读 auth/resolve/read 796 B；隔离临时 daemon 写回 57,118 B 通过）、`tests/test_lineagefs_mock.py`（模拟 daemon 发现/读取/写回 3/3）、`tests/test_multi_edit.py`（5 轮 qpdf 通过）、`tests/test_ocr_accuracy.py`（scan_01–05 均 100%）、`tests/test_ocr_cjk.py`（8/8 均 100%）、`tests/test_ocr_layer.py`（13/13）、`tests/test_ocr_real_scan.py`（5/5）、`tests/test_large_document.py`（3/3）、`tests/test_tooling.py`（全部通过）、`tests/bench_ocr_cjk.py`（信息性基准）、`tests/installer_smoke.py`（Windows 22/22）、`tests/fetch_real_pdfs.py`（10 份固定 SHA-256 校验）、`tests/e2e-onnx.mjs`（12/12）、`tests/e2e-browser.mjs`（17/17）、`tests/e2e-single.mjs`（4/4）、`tests/e2e-ocr-cjk.mjs`（4/4）、`tests/e2e-ocr-scan.mjs`（22/22）、`tests/e2e-extension.mjs`（7/7）、`tests/e2e-bridge.mjs`（4/4）、`tests/render_compare.py`（hayro vs PyMuPDF MAE 1.46–3.28）、`tests/release_smoke.py`（16/16）。
 - 许可证：MIT，见 `LICENSE`；第三方许可证见 `THIRD_PARTY_NOTICES.md`；体积/懒加载实验见 `PdfDecomp-体积与懒加载实验.md`。
 
 ## 目录

@@ -342,10 +342,10 @@ def main() -> int:
         print("\nPerformance gates (median of 3 bench runs):")
         bench_50 = bench_median(["bench", str(FIXTURES / "paper_50_pages.pdf"), "--iterations", "10"])
         print(
-            f"  50-page parse median={bench_50['parse_ms_avg']:.1f}ms (gate <250ms) "
+            f"  50-page parse median={bench_50['parse_ms_avg']:.1f}ms (gate <400ms) "
             f"edit median={bench_50['edit_ms_avg']:.1f}ms (gate <15ms)"
         )
-        if bench_50["parse_ms_avg"] >= 250.0:
+        if bench_50["parse_ms_avg"] >= 400.0:
             failures += 1
             print("  [FAIL] 50-page parse gate exceeded")
         if bench_50["edit_ms_avg"] >= 15.0:

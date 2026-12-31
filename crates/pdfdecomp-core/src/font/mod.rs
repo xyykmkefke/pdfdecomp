@@ -278,6 +278,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fallback_fonts_cover_ocr_charsets() {
+        let primary = include_str!("../../../../assets/ocr-cjk.txt");
+        let extra = include_str!("../../../../assets/ocr-cjk-extra.txt");
+        for serif in [false, true] {
+            let f = fallback_font(serif);
+            let missing: String = primary
+                .chars()
+                .chain(extra.chars())
+                .filter(|c| !c.is_whitespace() && !f.has_char(*c))
+                .collect();
+            assert!(missing.is_empty(), "missing OCR chars (serif={serif}): {missing}");
+        }
+    }
+
+    #[test]
     fn fallback_font_has_rare_glyphs() {
         let f = fallback_font(false);
         for ch in "龘靐齉爩䶮中文ABC".chars() {

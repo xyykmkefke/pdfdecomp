@@ -35,6 +35,29 @@ jobs:
           "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           node build.mjs --installer
           python tests/release_smoke.py
+      - name: Sign Windows installer (optional)
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          WINDOWS_CERTIFICATE_THUMBPRINT: ${{ secrets.WINDOWS_CERTIFICATE_THUMBPRINT }}
+          WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
+        run: |
+          $installer = (Get-ChildItem release/PdfDecomp_*_x64-setup.exe | Sort-Object Name | Select-Object -Last 1).FullName
+          if (-not $installer) { throw "installer not found in release/" }
+          ./scripts/sign_windows.ps1 -Paths $installer
+      - name: Refresh SHA256SUMS after optional signing
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem release/PdfDecomp_*_x64-setup.exe | Sort-Object Name | Select-Object -Last 1).FullName
+          $html = (Resolve-Path release/paper_01.pdfdecomp.html).Path
+          $lines = foreach ($file in @($installer, $html)) {
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLower()
+            "$hash  $(Split-Path -Leaf $file)"
+          }
+          $sums = Join-Path (Get-Location) "release/SHA256SUMS.txt"
+          [IO.File]::WriteAllText($sums, (($lines -join "`n") + "`n"))
+          python tests/release_smoke.py
       - name: Installer smoke
         run: python tests/installer_smoke.py
       - name: Publish GitHub Release

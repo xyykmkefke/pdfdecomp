@@ -37,12 +37,19 @@ PYTHONIOENCODING=utf-8 python tests/test_ocr_cjk.py
 echo "== OCR searchable text layer =="
 PYTHONIOENCODING=utf-8 python tests/test_ocr_layer.py
 
+echo "== OCR realistic scan variants =="
+PYTHONIOENCODING=utf-8 python tests/test_ocr_real_scan.py
+
+echo "== large document performance and memory gate =="
+PYTHONIOENCODING=utf-8 python tests/test_large_document.py
+
 echo "== tooling checks =="
 PYTHONIOENCODING=utf-8 python tests/test_tooling.py
 
 echo "== bridge protocol + multi-edit =="
 PYTHONIOENCODING=utf-8 python tests/test_bridge.py
 PYTHONIOENCODING=utf-8 python tests/test_lineagefs_bridge.py
+PYTHONIOENCODING=utf-8 python tests/test_lineagefs_mock.py
 PYTHONIOENCODING=utf-8 python tests/test_multi_edit.py
 
 echo "== release smoke =="

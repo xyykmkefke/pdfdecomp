@@ -22,7 +22,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y qpdf
           python -m pip install --upgrade pip
-          pip install pymupdf numpy pillow websockets
+          pip install pymupdf numpy pillow websockets psutil
       - name: Core and GPU unit tests
         run: |
           cargo test -p pdfdecomp-core --release --lib
@@ -31,16 +31,20 @@ jobs:
         run: cargo build --release -p pdfdecomp-mcp
       - name: 31-fixture regression and performance gates
         run: python tests/regression.py
+      - name: Large-document performance and memory gate
+        run: python tests/test_large_document.py
       - name: Bridge protocol, ONNX decode and multi-edit tests
         run: |
           python tests/test_bridge.py
           python tests/test_lineagefs_bridge.py
+          python tests/test_lineagefs_mock.py
           python tests/test_layout_onnx.py
           python tests/test_ocr_accuracy.py
           python tests/test_ocr_degraded.py
           python tests/test_ocr_multilingual.py
           python tests/test_ocr_cjk.py
           python tests/test_ocr_layer.py
+          python tests/test_ocr_real_scan.py
           python tests/test_tooling.py
           python tests/test_multi_edit.py
       - name: Optional real PDF regression
@@ -59,11 +63,13 @@ jobs:
         run: |
           choco install qpdf -y --no-progress
           python -m pip install --upgrade pip
-          pip install pymupdf numpy pillow websockets
+          pip install pymupdf numpy pillow websockets psutil
       - name: Core unit tests
         run: cargo test -p pdfdecomp-core --release --lib
       - name: Build release CLI and MCP server
         run: cargo build --release -p pdfdecomp-mcp
+      - name: Large-document performance and memory gate
+        run: python tests/test_large_document.py
       - name: Windows CLI, bridge, and multi-edit tests
         run: |
           python tests/regression.py --skip-perf
@@ -72,10 +78,12 @@ jobs:
           python tests/test_ocr_multilingual.py
           python tests/test_ocr_cjk.py
           python tests/test_ocr_layer.py
+          python tests/test_ocr_real_scan.py
           python tests/test_tooling.py
           python tests/test_layout_onnx.py
           python tests/test_bridge.py
           python tests/test_lineagefs_bridge.py
+          python tests/test_lineagefs_mock.py
           python tests/test_multi_edit.py
 
   macos-core:
@@ -90,13 +98,15 @@ jobs:
         run: |
           brew install qpdf
           python -m pip install --upgrade pip
-          pip install pymupdf numpy pillow websockets
+          pip install pymupdf numpy pillow websockets psutil
       - name: Core and GPU unit tests
         run: |
           cargo test -p pdfdecomp-core --release --lib
           cargo test -p pdfdecomp-gpu --release
       - name: Build release CLI and MCP server
         run: cargo build --release -p pdfdecomp-mcp
+      - name: Large-document performance and memory gate
+        run: python tests/test_large_document.py
       - name: macOS CLI, bridge, and multi-edit tests
         run: |
           python tests/regression.py --skip-perf
@@ -105,10 +115,12 @@ jobs:
           python tests/test_ocr_multilingual.py
           python tests/test_ocr_cjk.py
           python tests/test_ocr_layer.py
+          python tests/test_ocr_real_scan.py
           python tests/test_tooling.py
           python tests/test_layout_onnx.py
           python tests/test_bridge.py
           python tests/test_lineagefs_bridge.py
+          python tests/test_lineagefs_mock.py
           python tests/test_multi_edit.py
 
   windows-installer:
@@ -136,6 +148,83 @@ jobs:
         run: node build.mjs --installer
       - name: Silent install, URI launch, and uninstall smoke
         run: python tests/installer_smoke.py
+
+  windows-no-webview2:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install wasm-bindgen-cli
+        run: cargo install wasm-bindgen-cli --version 0.2.131 --locked
+      - name: Install wasm-opt (binaryen)
+        shell: pwsh
+        run: ./scripts/install_binaryen.ps1
+      - name: Install web dependencies
+        run: npm install --prefix packages/web-viewport
+      - name: Build NSIS installer
+        run: node build.mjs --installer
+      - name: Remove WebView2 runtime from runner
+        shell: pwsh
+        run: ./scripts/uninstall_webview2.ps1
+      - name: Silent install, URI launch, and uninstall smoke without WebView2
+        run: python tests/installer_smoke.py
+      - name: Verify installer bootstrapped WebView2
+        shell: pwsh
+        run: |
+          $key = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+          if (-not (Test-Path -LiteralPath $key)) {
+            throw "WebView2 runtime was not restored by the installer"
+          }
+          Get-ItemProperty -LiteralPath $key | Select-Object name, pv, location | Format-List
+
+  browser-e2e-cross-os:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install wasm-bindgen-cli
+        run: cargo install wasm-bindgen-cli --version 0.2.131 --locked
+      - name: Install qpdf and web dependencies (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install qpdf -y --no-progress
+          npm install --prefix packages/web-viewport
+          python -m pip install websockets pillow pymupdf
+      - name: Install qpdf and web dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install qpdf
+          npm install --prefix packages/web-viewport
+          python -m pip install websockets pillow pymupdf
+      - name: Fetch ONNX layout model
+        run: python scripts/fetch_doclayout_model.py --sha256 fece9af02f618b603ff7921ccec6861d13e7e1f9830e091dfb7e8ad9311e5b21
+      - name: Build web, shells, and single-file HTML
+        run: node build.mjs
+      - name: Headless browser E2E (Windows/macOS)
+        run: python tests/run_browser_e2e.py
 
   real-pdfs:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'

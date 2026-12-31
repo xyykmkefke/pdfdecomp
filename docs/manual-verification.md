@@ -5,8 +5,8 @@ checks still need a clean machine or real hardware.
 
 ## Clean Windows VM / Windows Sandbox
 
-1. Confirm WebView2 is absent (or use a clean Windows image without it).
-2. Run `release/PdfDecomp_0.1.5_x64-setup.exe /S` and verify the WebView2 bootstrap or
+1. Confirm WebView2 is absent (or use a clean Windows image without it). CI job `windows-no-webview2` automates this on a GitHub Windows runner by invoking the runtime's `SilentUninstall` command, running `tests/installer_smoke.py`, and checking the installer bootstraps WebView2 back; a truly clean local VM remains the manual fallback.
+2. Run `release/PdfDecomp_0.1.6_x64-setup.exe /S` and verify the WebView2 bootstrap or
    installer behavior, install directory `%LOCALAPPDATA%\PdfDecomp`, shortcuts, and
    `pdfdecomp://` protocol registration.
 3. Launch via `pdfdecomp://open` and confirm the window opens and renders.
@@ -32,7 +32,7 @@ runtime and a clean install state.
 
 ## LineageFS / real projects
 
-1. Verify `tests/test_lineagefs_bridge.py` against a running LineageFS daemon.
+1. Verify `tests/test_lineagefs_bridge.py` against a running LineageFS daemon; `tests/test_lineagefs_mock.py` covers the same discovery/read/write protocol with a self-contained mock daemon when no real daemon is installed.
 2. For write tests, use an isolated temporary daemon/root (as done in the fifth round);
    do not point `--write` at a user's project.
 3. Confirm desktop `save_pdf` writes to Downloads with sanitized names.
@@ -78,11 +78,27 @@ runtime and a clean install state.
    should fail, the editor should stay open with a red `缺少字形：😀 …` badge, and `Esc`
    should cancel without adding a patch.
 
+## Windows code signing (optional)
+
+1. Provide `WINDOWS_CERTIFICATE_BASE64` + `WINDOWS_CERTIFICATE_PASSWORD` (PFX) or
+   `WINDOWS_CERTIFICATE_THUMBPRINT` as GitHub secrets; the Release workflow calls
+   `scripts/sign_windows.ps1`, refreshes `SHA256SUMS.txt`, and verifies the signature.
+2. Locally test the script without a real certificate by creating a temporary
+   self-signed code-signing certificate, signing a copy of the installer with
+   `-SkipVerify`, and checking `Get-AuthenticodeSignature` reports the signer. Without
+   a trusted certificate the published installer remains unsigned and is documented as
+   such; real Authenticode trust requires a certificate from a trusted CA.
+
+## Large document and realistic scan gates
+
+1. Run `python tests/test_large_document.py` (120 pages; parse/edit/text extraction latency and peak RSS gates).
+2. Run `python tests/test_ocr_real_scan.py` (skew, sensor noise, lower DPI, skewed searchable layer).
+
 ## Release verification
 
 1. Confirm `release/SHA256SUMS.txt` matches downloaded release assets.
 2. Run `python tests/release_smoke.py` and `python tests/installer_smoke.py` (Windows).
-3. Run `python tests/verify_release_assets.py --tag v0.1.5` to re-download and verify the
+3. Run `python tests/verify_release_assets.py --tag v0.1.6` to re-download and verify the
    published GitHub Release assets against `SHA256SUMS.txt`.
 4. If a macOS CI job is cancelled while queued, run `python scripts/rerun_ci.py` (or
    `gh run rerun <id> --failed`); `ci-retry.yml` also retries cancelled-only push runs

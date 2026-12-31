@@ -24,3 +24,4 @@ Do not include real credentials, private PDFs, or personal data in reports.
 - The local bridge uses a token query parameter for localhost development; do not
   expose it to untrusted networks.
 - The optional ONNX model is downloaded separately and is not part of the repository.
+- Accepted dependency advisories: `cargo audit` currently ignores `RUSTSEC-2024-0436` (`paste` via wgpu 22 → metal, macOS-only) and `RUSTSEC-2026-0192` (`ttf-parser` direct/fontdue font metrics); both are unmaintained warnings with no fixed release. See `.cargo/audit.toml`; remove the ignores when upstream releases replacements.

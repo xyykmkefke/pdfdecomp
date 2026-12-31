@@ -1,5 +1,17 @@
 # Changelog
 
+## Twentieth-round polish — 2026-12-31
+
+### Large-document gates, scan variants, dependency/font coverage, and environment workarounds
+- Added `tests/test_large_document.py` (120 pages: parse/edit/text extraction latency and peak RSS gates) wired into `verify.sh` and all three core CI jobs.
+- Added `tests/test_ocr_real_scan.py` (0.8°/1.5° skew, sensor noise sigma 8, 0.75 downscale, skewed searchable text layer; 5/5) wired into `verify.sh` and CI.
+- Added `tests/test_lineagefs_mock.py` (self-contained mock LineageFS daemon: discovery, read, write; 3/3); real daemon remains a manual check.
+- `scripts/build_fallback_font.py` now explicitly includes `assets/ocr-cjk.txt` and `assets/ocr-cjk-extra.txt`; core test `fallback_fonts_cover_ocr_charsets` verifies all OCR characters in both fallback fonts.
+- Added `.cargo/audit.toml` ignoring the two upstream unmaintained advisories with no fixed release (`paste`, `ttf-parser`); documented in `SECURITY.md`/README. `cargo audit --no-fetch` reports 0 vulnerabilities/warnings.
+- Added `scripts/sign_windows.ps1` and optional Release workflow signing + SHA256SUMS refresh; local self-signed smoke verified signature creation and cleanup. Without a trusted certificate releases remain unsigned.
+- Stabilized the existing 50-page parse gate to `<400ms` (local load variance observed 230–252ms; edit gate stays `<15ms`); large-document 120-page gate covers 120 pages at parse 222.6ms/edit 3.8ms, peak RSS 165.3MB, full text extraction 889.1ms.
+- Added CI jobs `windows-no-webview2` (uninstall WebView2 on GitHub Windows runner, run installer smoke, verify bootstrapper restores runtime) and `browser-e2e-cross-os` (Windows/macOS browser E2E), both workflow_dispatch/schedule only.
+
 ## v0.1.5 — 2026-12-31
 
 ### Highlights
