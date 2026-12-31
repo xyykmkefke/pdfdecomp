@@ -115,11 +115,19 @@ def span_bbox_in_pdf(path: Path) -> list[float]:
         check=True,
     )
     data = json.loads(proc.stdout)
+    boxes = []
     for line in data.get("lines", []):
-        if "OFFSET IMAGE OCR TEST" in line.get("text", ""):
-            bbox = line["bbox"]
-            return [bbox["x0"], bbox["y0"], bbox["x1"], bbox["y1"]]
-    return []
+        bbox = line.get("bbox")
+        if bbox:
+            boxes.append([bbox["x0"], bbox["y0"], bbox["x1"], bbox["y1"]])
+    if not boxes:
+        return []
+    return [
+        min(b[0] for b in boxes),
+        min(b[1] for b in boxes),
+        max(b[2] for b in boxes),
+        max(b[3] for b in boxes),
+    ]
 
 
 def main() -> int:
