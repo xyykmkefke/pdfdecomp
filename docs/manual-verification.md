@@ -67,8 +67,11 @@ runtime and a clean install state.
    in the repair prompt, and low-confidence lines are amber with a toast count. Click a line
    box, replace the text, and confirm the scanned page is repaired and the text layer updated.
    Repair a second line and export the PDF; confirm `qpdf --check` passes and extracted text
-   contains the repaired lines. Open a multi-page scanned PDF and confirm `OCR 全部扫描页`
-   processes every scanned page.
+   contains the repaired lines. Press `Ctrl+F`, search a repaired line, and confirm the toast
+   reports the match count/first page; click `复制文本` and `导出文本` and confirm toasts.
+   Open a multi-page scanned PDF and confirm `OCR 全部扫描页` processes every scanned page.
+   Run `python tests/test_ocr_layer.py` to verify third-party invisible text layers are
+   replaced rather than duplicated.
 3. Double-click a paragraph, append an emoji such as `😀`, and press `Ctrl+Enter`. The commit
    should fail, the editor should stay open with a red `缺少字形：😀 …` badge, and `Esc`
    should cancel without adding a patch.

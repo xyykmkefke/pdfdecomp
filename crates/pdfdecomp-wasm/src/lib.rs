@@ -245,6 +245,14 @@ pub fn replace_scanned_image(page_index: u32, png_bytes: &[u8]) -> Result<String
     Ok(summary)
 }
 
+/// Extract reading-order text for a page, including invisible OCR layers.
+#[wasm_bindgen]
+pub fn get_page_text(page_index: u32) -> Result<String, JsValue> {
+    with_session(|s| {
+        pdfdecomp_core::parser::extract_page_text(&s.ir.source_bytes, page_index).map_err(js_err)
+    })
+}
+
 /// Append an invisible searchable OCR text layer to a scanned page.
 #[wasm_bindgen]
 pub fn add_ocr_text_layer(

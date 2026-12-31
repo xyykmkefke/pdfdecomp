@@ -74,6 +74,7 @@ pub fn parse_document(bytes: &[u8]) -> Result<DocumentIR> {
             &resources,
             &media_box,
             &mut next_id,
+            false,
         )?;
         let layout = build_page_layout(
             page_index,
@@ -110,6 +111,106 @@ pub fn parse_document(bytes: &[u8]) -> Result<DocumentIR> {
     ir.semantic_links = crate::anchor::extract_semantic_links(&ir);
     ir.spatial_index = build_spatial_index(&ir);
     Ok(ir)
+}
+
+
+/// Extract reading-order text for a page, including invisible (`3 Tr`) OCR
+/// layers so saved searchable scans can be searched/copied in-app.
+pub fn extract_page_text(bytes: &[u8], page_index: u32) -> Result<String> {
+    let doc = Document::load_mem(bytes)
+        .map_err(|e| PdfDecompError::Pdf(format!("failed to load PDF: {e}")))?;
+    let pages = doc.get_pages();
+    let page_id = pages
+        .get(&(page_index + 1))
+        .copied()
+        .ok_or(PdfDecompError::PageNotFound(page_index))?;
+    let media_box = inherited_rect(&doc, page_id, b"MediaBox")
+        .unwrap_or_else(|| PdfRect::new(0.0, 0.0, 612.0, 792.0));
+    let content_bytes = doc.get_page_content(page_id);
+    let mut font_cache = HashMap::new();
+    let font_map = parse_page_fonts_cached(&doc, page_id, &mut font_cache)?;
+    let resources = parse_page_resources(&doc, page_id)?;
+    let mut next_id = 0u64;
+    let content = interpret_page_content(
+        &content_bytes,
+        &font_map,
+        &resources,
+        &media_box,
+        &mut next_id,
+        true,
+    )?;
+    let mut glyphs: Vec<&crate::ir::GlyphNode> =
+        content.glyphs.iter().filter(|g| !g.text.is_empty()).collect();
+    glyphs.sort_by(|a, b| {
+        b.origin_y
+            .partial_cmp(&a.origin_y)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| {
+                a.origin_x
+                    .partial_cmp(&b.origin_x)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+    });
+    let mut lines: Vec<Vec<&crate::ir::GlyphNode>> = Vec::new();
+    for g in glyphs {
+        let mut found = None;
+        for (i, line) in lines.iter().enumerate() {
+            let lcy = line.iter().map(|x| x.origin_y).sum::<f32>() / line.len() as f32;
+            let lh = line
+                .iter()
+                .map(|x| x.font_size_pt)
+                .fold(0.0f32, f32::max);
+            if (g.origin_y - lcy).abs() <= g.font_size_pt.max(lh).max(1.0) * 0.45 {
+                found = Some(i);
+                break;
+            }
+        }
+        match found {
+            Some(i) => lines[i].push(g),
+            None => lines.push(vec![g]),
+        }
+    }
+    lines.sort_by(|a, b| {
+        let ay = a.iter().map(|x| x.origin_y).sum::<f32>() / a.len() as f32;
+        let by = b.iter().map(|x| x.origin_y).sum::<f32>() / b.len() as f32;
+        by.partial_cmp(&ay).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let mut out = Vec::new();
+    for mut line in lines {
+        line.sort_by(|a, b| {
+            a.origin_x
+                .partial_cmp(&b.origin_x)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let max_fs = line
+            .iter()
+            .map(|x| x.font_size_pt)
+            .fold(0.0f32, f32::max)
+            .max(1.0);
+        let mut text = String::new();
+        let mut prev_end: Option<f32> = None;
+        for g in &line {
+            if g.is_space || g.text.chars().all(|c| c.is_whitespace()) {
+                if !text.ends_with(' ') {
+                    text.push(' ');
+                }
+            } else {
+                if let Some(end) = prev_end {
+                    if g.origin_x - end > max_fs * 0.25 && !text.ends_with(' ') {
+                        text.push(' ');
+                    }
+                }
+                text.push_str(&g.text);
+            }
+            prev_end = Some(g.origin_x + g.advance);
+        }
+        let trimmed = text.trim_end().to_string();
+        if !trimmed.is_empty() {
+            out.push(trimmed);
+        }
+    }
+    Ok(out.join("
+"))
 }
 
 pub fn build_spatial_index(ir: &DocumentIR) -> SpatialIndex {

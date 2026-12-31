@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{PdfDecompError, Result};
 use crate::font::{fallback_font, subset_font, ttf_advance_1000, ttf_metrics_1000};
 use crate::ir::DocumentIR;
+use crate::parser::tokenizer::tokenize_content;
 use crate::scanner::OcrBox;
 
 use super::content_writer::fmt_num;
@@ -105,6 +106,71 @@ pub fn group_ocr_boxes(boxes: &[OcrBox]) -> Vec<OcrTextLine> {
         out.push(OcrTextLine { x0, y0, x1, y1, text });
     }
     out
+}
+
+
+/// Remove text-showing operators that execute under render mode 3 (an existing
+/// invisible OCR layer), preserving the rest of the content stream and keeping
+/// line-break semantics for `'` / `"`.
+pub fn strip_invisible_text_ops(content: &[u8]) -> (Vec<u8>, bool) {
+    let Ok(ops) = tokenize_content(content) else {
+        return (content.to_vec(), false);
+    };
+    let mut mode = 0i64;
+    let mut stack: Vec<i64> = Vec::new();
+    let mut cuts: Vec<(usize, usize, Vec<u8>)> = Vec::new();
+    for op in &ops {
+        match op.operator.as_str() {
+            "q" => stack.push(mode),
+            "Q" => mode = stack.pop().unwrap_or(0),
+            "Tr" => {
+                if let Some(v) = op.operands.first().and_then(|o| o.as_i64()) {
+                    mode = v;
+                }
+            }
+            "Tj" | "TJ" | "'" | "\"" if mode == 3 => {
+                let replacement = match op.operator.as_str() {
+                    "'" => b"T*".to_vec(),
+                    "\"" => {
+                        let aw = op.operands.first().and_then(|o| o.as_f32()).unwrap_or(0.0);
+                        let ac = op.operands.get(1).and_then(|o| o.as_f32()).unwrap_or(0.0);
+                        format!("{} Tw {} Tc T*", fmt_num(aw), fmt_num(ac)).into_bytes()
+                    }
+                    _ => Vec::new(),
+                };
+                cuts.push((op.start, op.end, replacement));
+            }
+            _ => {}
+        }
+    }
+    if cuts.is_empty() {
+        return (content.to_vec(), false);
+    }
+    let mut out = Vec::with_capacity(content.len());
+    let mut pos = 0usize;
+    for (start, end, replacement) in cuts {
+        if start < pos || end > content.len() {
+            continue;
+        }
+        out.extend_from_slice(&content[pos..start]);
+        out.extend_from_slice(&replacement);
+        pos = end;
+    }
+    out.extend_from_slice(&content[pos..]);
+    (out, true)
+}
+
+fn stream_bytes(inc: &IncrementalDocument, obj: &Object) -> Option<Vec<u8>> {
+    let Object::Reference(id) = obj else {
+        return None;
+    };
+    let stream = inc
+        .new_document
+        .get_object(*id)
+        .ok()
+        .or_else(|| inc.get_prev_documents().get_object(*id).ok())
+        .and_then(|o| o.as_stream().ok())?;
+    stream.decompressed_content().ok()
 }
 
 fn is_old_ocr_stream(inc: &IncrementalDocument, obj: &Object) -> bool {
@@ -248,6 +314,31 @@ pub fn add_ocr_text_layer(
         .into_iter()
         .filter(|obj| !is_old_ocr_stream(&inc, obj))
         .collect();
+    if !filtered.is_empty() {
+        let decoded: Option<Vec<Vec<u8>>> = filtered
+            .iter()
+            .map(|obj| stream_bytes(&inc, obj))
+            .collect();
+        if let Some(parts) = decoded {
+            let mut joined = Vec::new();
+            for (i, part) in parts.iter().enumerate() {
+                if i > 0 {
+                    joined.push(b'\n');
+                }
+                joined.extend_from_slice(part);
+            }
+            let (cleaned, changed) = strip_invisible_text_ops(&joined);
+            if changed {
+                let compressed_clean = compress_zlib(&cleaned)?;
+                let mut clean_dict = Dictionary::new();
+                clean_dict.set("Filter", name("FlateDecode"));
+                let clean_stream =
+                    Stream::new(clean_dict, compressed_clean).with_compression(false);
+                let clean_id = inc.new_document.add_object(clean_stream);
+                filtered = vec![Object::Reference(clean_id)];
+            }
+        }
+    }
     let compressed = compress_zlib(content.as_bytes())?;
     let mut stream_dict = Dictionary::new();
     stream_dict.set("Filter", name("FlateDecode"));

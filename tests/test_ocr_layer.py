@@ -40,6 +40,17 @@ def qpdf_check(path: Path) -> bool:
     return proc.returncode == 0
 
 
+def extract_text(pdf: Path, page: int = 0) -> str:
+    proc = subprocess.run(
+        [str(CLI), "extract-text", str(pdf), "--page", str(page)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    return json.loads(proc.stdout)["text"]
+
+
 def run_layer(pdf: Path, out: Path, page: int = 0) -> dict:
     proc = subprocess.run(
         [str(CLI), "ocr-layer", str(pdf), str(page), "--out", str(out)],
@@ -95,6 +106,32 @@ def main() -> int:
         })
         results.append({"name": "english_qpdf_valid", "ok": qpdf_check(out)})
         results.append({"name": "english_rendering_unchanged", "ok": render_pixels(out) == original_pixels})
+        extracted = extract_text(out, 0)
+        results.append({
+            "name": "cli_extracts_layer_text",
+            "ok": all(line in extracted for line in EXPECTED_LINES),
+            "detail": f"chars={len(extracted)}",
+        })
+
+        third_party = tmp / "scan_third_party.pdf"
+        with pymupdf.open(SCAN) as src_doc:
+            src_doc[0].insert_text((50, 50), "THIRD PARTY HIDDEN", fontsize=12, render_mode=3)
+            src_doc.save(third_party)
+        initial_third = page_text(third_party)
+        third_out = tmp / "scan_third_party_replaced.pdf"
+        run_layer(third_party, third_out)
+        replaced_text = page_text(third_out)
+        results.append({
+            "name": "third_party_invisible_layer_replaced",
+            "ok": "THIRD PARTY HIDDEN" in initial_third
+            and "THIRD PARTY HIDDEN" not in replaced_text
+            and all(line in replaced_text for line in EXPECTED_LINES),
+            "detail": f"before={initial_third.strip()!r} after_chars={len(replaced_text)}",
+        })
+        results.append({
+            "name": "third_party_replacement_qpdf_and_pixels",
+            "ok": qpdf_check(third_out) and render_pixels(third_out) == original_pixels,
+        })
 
         out2 = tmp / "scan_layer2.pdf"
         run_layer(out, out2)

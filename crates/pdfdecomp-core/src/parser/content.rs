@@ -136,6 +136,7 @@ pub fn interpret_page_content(
     resources: &PageResources,
     page_media_box: &PdfRect,
     next_id: &mut NodeId,
+    include_invisible: bool,
 ) -> Result<PageContent> {
     let operations = tokenize_content(content)?;
     let mut state = GraphicsState::default();
@@ -248,6 +249,7 @@ pub fn interpret_page_content(
                         fonts,
                         &mut glyphs,
                         &mut text_op_glyphs,
+                        include_invisible,
                     );
                     op_advances.insert(op_index, adv);
                 }
@@ -264,6 +266,7 @@ pub fn interpret_page_content(
                         fonts,
                         &mut glyphs,
                         &mut text_op_glyphs,
+                        include_invisible,
                     );
                     op_advances.insert(op_index, adv);
                 }
@@ -286,6 +289,7 @@ pub fn interpret_page_content(
                         fonts,
                         &mut glyphs,
                         &mut text_op_glyphs,
+                        include_invisible,
                     );
                     op_advances.insert(op_index, adv);
                 }
@@ -306,6 +310,7 @@ pub fn interpret_page_content(
                                     fonts,
                                     &mut glyphs,
                                     &mut text_op_glyphs,
+                                    include_invisible,
                                 );
                             }
                             Operand::Number(n) => {
@@ -538,6 +543,7 @@ fn show_string(
     fonts: &BTreeMap<String, Arc<ParsedFont>>,
     glyphs: &mut Vec<GlyphNode>,
     text_op_glyphs: &mut BTreeMap<usize, Vec<usize>>,
+    include_invisible: bool,
 ) -> f32 {
     let mut glyph_index = 0usize;
     show_string_with_index(
@@ -549,6 +555,7 @@ fn show_string(
         fonts,
         glyphs,
         text_op_glyphs,
+        include_invisible,
     )
 }
 
@@ -562,6 +569,7 @@ fn show_string_with_index(
     fonts: &BTreeMap<String, Arc<ParsedFont>>,
     glyphs: &mut Vec<GlyphNode>,
     text_op_glyphs: &mut BTreeMap<usize, Vec<usize>>,
+    include_invisible: bool,
 ) -> f32 {
     let font_resource = state.font_resource.clone().unwrap_or_default();
     let font = fonts.get(&font_resource);
@@ -610,7 +618,7 @@ fn show_string_with_index(
         let advance = (advance_vec.x * advance_vec.x + advance_vec.y * advance_vec.y).sqrt();
 
         // Invisible text (render mode 3/7) is typically an OCR layer; skip visual glyphs.
-        if state.render_mode != 3 && state.render_mode != 7 {
+        if include_invisible || (state.render_mode != 3 && state.render_mode != 7) {
             let idx = glyphs.len();
             glyphs.push(GlyphNode {
                 text: g.unicode,

@@ -79,6 +79,10 @@ const btnLayout = document.getElementById('btn-layout') as HTMLButtonElement;
 const btnModel = document.getElementById('btn-model') as HTMLButtonElement;
 const btnState = document.getElementById('btn-state') as HTMLButtonElement;
 const btnReset = document.getElementById('btn-reset') as HTMLButtonElement;
+const searchInput = document.getElementById('search-input') as HTMLInputElement;
+const btnSearch = document.getElementById('btn-search') as HTMLButtonElement;
+const btnCopyText = document.getElementById('btn-copy-text') as HTMLButtonElement;
+const btnExportText = document.getElementById('btn-export-text') as HTMLButtonElement;
 
 let renderer: SpatialRenderer;
 let editor: FluidEditor;
@@ -840,6 +844,110 @@ async function openPdfDecompUri(uriString: string): Promise<boolean> {
   return true;
 }
 
+function pageText(pageIndex: number): string {
+  try {
+    return wasm.get_page_text(pageIndex);
+  } catch (err) {
+    console.warn('get_page_text failed', err);
+    return '';
+  }
+}
+
+function documentText(): string {
+  if (!summary) return '';
+  const parts: string[] = [];
+  for (let i = 0; i < summary.page_count; i += 1) {
+    parts.push(`--- 第 ${i + 1} 页 ---\n${pageText(i)}`);
+  }
+  return parts.join('\n\n');
+}
+
+function searchDocument(query: string): { matches: number; firstPage: number | null } {
+  const q = query.trim().toLowerCase();
+  if (!q || !summary) return { matches: 0, firstPage: null };
+  let matches = 0;
+  let firstPage: number | null = null;
+  for (let i = 0; i < summary.page_count; i += 1) {
+    const text = pageText(i).toLowerCase();
+    let idx = 0;
+    while ((idx = text.indexOf(q, idx)) !== -1) {
+      matches += 1;
+      if (firstPage === null) firstPage = i;
+      idx += q.length;
+    }
+  }
+  if (firstPage !== null) {
+    renderer.fitPage(firstPage);
+    updatePageInfo();
+  }
+  return { matches, firstPage };
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through to execCommand fallback
+  }
+  try {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.append(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+async function runSearch(): Promise<void> {
+  const query = searchInput.value;
+  if (!query.trim()) {
+    toast('请输入搜索内容');
+    return;
+  }
+  const result = searchDocument(query);
+  if (result.matches === 0) {
+    toast(`未找到匹配文本：${query.trim()}`);
+    return;
+  }
+  toast(`找到 ${result.matches} 处匹配 · 首个在第 ${(result.firstPage ?? 0) + 1} 页`);
+}
+
+async function copyCurrentPageText(): Promise<void> {
+  if (!summary) return;
+  const page = currentPageIndex();
+  const text = pageText(page);
+  if (!text.trim()) {
+    toast(`第 ${page + 1} 页没有可复制文本`);
+    return;
+  }
+  const ok = await copyTextToClipboard(text);
+  toast(ok ? `已复制第 ${page + 1} 页文本（${text.length} 字符）` : '复制失败：剪贴板不可用', 4000);
+}
+
+function exportDocumentText(): void {
+  if (!summary) return;
+  const text = documentText();
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${fileName.replace(/\.pdf$/i, '') || 'document'}.txt`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast(`已导出全文文本（${text.length} 字符）`);
+}
+
 async function bootstrap(): Promise<void> {
   renderer = new SpatialRenderer(canvas, {
     onStatus: (text) => setStatus(text),
@@ -917,6 +1025,9 @@ async function bootstrap(): Promise<void> {
     detectLayout: runOnnxLayout,
     ocrLayer: () => renderer.getOcrLayer(),
     ocrBoxRect: (box: OcrBox) => renderer.getOcrBoxScreenRect(box),
+    pageText: (pageIndex: number) => pageText(pageIndex),
+    documentText: () => documentText(),
+    searchText: (query: string) => searchDocument(query),
     toggleLayoutOverlay,
     wasm,
   };
@@ -1057,6 +1168,15 @@ async function bootstrap(): Promise<void> {
     void runOcrOnPage(target);
   });
   btnOcrAll.addEventListener('click', () => void runOcrAllScannedPages());
+  btnSearch.addEventListener('click', () => void runSearch());
+  btnCopyText.addEventListener('click', () => void copyCurrentPageText());
+  btnExportText.addEventListener('click', () => void exportDocumentText());
+  searchInput.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      void runSearch();
+    }
+  });
   btnState.addEventListener('click', () => exportState());
   btnReset.addEventListener('click', () => window.location.reload());
 
@@ -1069,7 +1189,11 @@ async function bootstrap(): Promise<void> {
   window.addEventListener('keydown', (ev) => {
     if (editor.isOpen()) return;
     const mod = ev.ctrlKey || ev.metaKey;
-    if (mod && ev.key.toLowerCase() === 'o') {
+    if (mod && ev.key.toLowerCase() === 'f') {
+      ev.preventDefault();
+      searchInput.focus();
+      searchInput.select();
+    } else if (mod && ev.key.toLowerCase() === 'o') {
       ev.preventDefault();
       void openWithPicker();
     } else if (mod && ev.key.toLowerCase() === 's') {

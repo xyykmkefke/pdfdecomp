@@ -263,6 +263,55 @@ try {
       repairedB64.length > 1000 && fs.readFileSync(repairedPdf).subarray(0, 5).toString() === '%PDF-',
       `bytes=${fs.statSync(repairedPdf).size}`,
     );
+    const pageText = await evalJs(`window.__pdfdecomp.pageText(0)`);
+    const docText = await evalJs(`window.__pdfdecomp.documentText()`);
+    check(
+      'in-app text extraction includes repaired OCR lines',
+      pageText.includes('中文修补测试') &&
+        pageText.includes('第二行中文修补') &&
+        pageText.includes('PdfDecomp 2026') &&
+        docText.includes('--- 第 1 页 ---') &&
+        docText.includes('第二行中文修补'),
+      JSON.stringify({ pageText }),
+    );
+    await evalJs(`(() => {
+      const input = document.getElementById('search-input');
+      input.value = '第二行中文修补';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('btn-search').click();
+    })()`);
+    const searchToast = await waitFor(
+      () => evalJs(`(() => { const t = document.getElementById('toast')?.textContent || ''; return t.includes('找到') ? t : ''; })()`),
+      'search toast',
+    );
+    check(
+      'in-app search finds repaired text',
+      /找到 1 处匹配/.test(searchToast) && searchToast.includes('第 1 页'),
+      searchToast,
+    );
+    await evalJs(`(() => {
+      const input = document.getElementById('search-input');
+      input.value = '不存在的文本';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('btn-search').click();
+    })()`);
+    const missToast = await waitFor(
+      () => evalJs(`(() => { const t = document.getElementById('toast')?.textContent || ''; return t.includes('未找到') ? t : ''; })()`),
+      'search miss toast',
+    );
+    check('in-app search reports misses', missToast.includes('未找到匹配文本'), missToast);
+    await evalJs(`document.getElementById('btn-copy-text').click()`);
+    const copyToast = await waitFor(
+      () => evalJs(`(() => { const t = document.getElementById('toast')?.textContent || ''; return /已复制|复制失败/.test(t) ? t : ''; })()`),
+      'copy text toast',
+    );
+    check('copy current page text', copyToast.includes('已复制第 1 页文本'), copyToast);
+    await evalJs(`document.getElementById('btn-export-text').click()`);
+    const exportToast = await waitFor(
+      () => evalJs(`(() => { const t = document.getElementById('toast')?.textContent || ''; return t.includes('已导出全文文本') ? t : ''; })()`),
+      'export text toast',
+    );
+    check('export document text', /已导出全文文本（\d+ 字符）/.test(exportToast), exportToast);
   }
 
   if (batchSrc) {

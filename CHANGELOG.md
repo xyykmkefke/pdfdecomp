@@ -1,5 +1,13 @@
 # Changelog
 
+## Eighteenth-round polish — 2026-12-31
+
+### In-app text search, copy/export, and third-party OCR layer replacement
+- Core `parser::extract_page_text` extracts reading-order text including invisible (`3 Tr`) OCR layers; CLI `extract-text <pdf> [--page N]`, WASM `get_page_text(page_index)`.
+- Web viewport adds `搜索文本` input + `查找` (`Ctrl+F`), `复制文本` (current page) and `导出文本` (TXT download); toasts report match count/first page, copied chars, exported chars.
+- `add_ocr_text_layer` now strips existing third-party invisible text operators (`Tj`/`TJ`/`'`/`"` under `Tr 3`, preserving `T*`/`Tw`/`Tc` semantics) before appending its own layer, so OCRmyPDF-style layers are replaced instead of duplicated; rendering stays pixel-identical.
+- `tests/test_ocr_layer.py` extended to 11/11 (CLI extraction + third-party invisible layer replacement + qpdf/pixel checks); `e2e-ocr-scan.mjs` extended to 19/19 (in-app text extraction, search hit/miss, copy, export).
+
 ## v0.1.3 — 2026-12-31
 
 ### Highlights

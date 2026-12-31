@@ -84,6 +84,12 @@ enum Commands {
         #[arg(long, default_value_t = 28.0)]
         font_size: f32,
     },
+    /// Extract page text (including invisible OCR layers) as JSON.
+    ExtractText {
+        pdf: PathBuf,
+        #[arg(long)]
+        page: Option<u32>,
+    },
     /// OCR a scanned PDF page and append a searchable invisible text layer.
     OcrLayer {
         pdf: PathBuf,
@@ -309,6 +315,23 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 })
                 .collect();
             println!("{}", serde_json::to_string_pretty(&payload)?);
+        }
+        Commands::ExtractText { pdf, page } => {
+            let session = DocumentSession::open_path(&pdf)?;
+            let pages: Vec<u32> = match page {
+                Some(p) => vec![p],
+                None => (0..session.ir.page_count).collect(),
+            };
+            let mut out = Vec::new();
+            for p in pages {
+                let text = pdfdecomp_core::parser::extract_page_text(&session.ir.source_bytes, p)?;
+                out.push(json!({"page": p, "text": text}));
+            }
+            if page.is_some() {
+                println!("{}", serde_json::to_string_pretty(&out[0])?);
+            } else {
+                println!("{}", serde_json::to_string_pretty(&json!({"pages": out}))?);
+            }
         }
         Commands::OcrLayer { pdf, page, out, font_size } => {
             let session = DocumentSession::open_path(&pdf)?;

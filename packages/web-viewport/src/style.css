@@ -100,6 +100,22 @@ body {
   z-index: 22;
 }
 
+#search-input {
+  width: 130px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  padding: 5px 8px;
+  outline: none;
+}
+
+#search-input:focus {
+  border-color: rgba(110, 168, 254, 0.65);
+}
+
 #toolbar button {
   appearance: none;
   border: 1px solid transparent;
