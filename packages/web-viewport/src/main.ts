@@ -632,12 +632,18 @@ function groupOcrLines(boxes: OcrBox[]): OcrBox[] {
       text += b.text;
       prev = b;
     }
+    const confidences = line
+      .map((b) => b.confidence)
+      .filter((c): c is number => typeof c === 'number');
+    const confidence =
+      confidences.length > 0 ? confidences.reduce((sum, c) => sum + c, 0) / confidences.length : undefined;
     return {
       x0: Math.min(...line.map((b) => b.x0)),
       y0: Math.min(...line.map((b) => b.y0)),
       x1: Math.max(...line.map((b) => b.x1)),
       y1: Math.max(...line.map((b) => b.y1)),
       text,
+      confidence,
       angle_deg: line[0].angle_deg,
       ink_rgb: line[0].ink_rgb,
     };
@@ -657,7 +663,9 @@ async function runOcrOnPage(pageIndex: number): Promise<void> {
     const boxes = groupOcrLines(glyphBoxes);
     renderer.setOcrLayer(pageIndex, bitmap.width, bitmap.height, boxes);
     ocrState = { pageIndex, png, bitmap };
-    toast(`OCR 识别到 ${boxes.length} 行文本（${glyphBoxes.length} 字形）· 点击行框进行修补替换`);
+    const lowCount = boxes.filter((b) => typeof b.confidence === 'number' && b.confidence < 0.72).length;
+    const lowHint = lowCount > 0 ? ` · 低置信度 ${lowCount} 行（橙色框）` : '';
+    toast(`OCR 识别到 ${boxes.length} 行文本（${glyphBoxes.length} 字形）${lowHint} · 点击行框进行修补替换`);
   } catch (err) {
     console.error(err);
     toast(`OCR 失败：${err instanceof Error ? err.message : String(err)}`, 5000);
@@ -666,7 +674,8 @@ async function runOcrOnPage(pageIndex: number): Promise<void> {
 
 async function handleOcrBoxClick(pageIndex: number, box: OcrBox): Promise<void> {
   if (!ocrState || ocrState.pageIndex !== pageIndex) return;
-  const next = await promptText(`修补并替换 "${box.text}" 为：`, box.text);
+  const confidence = typeof box.confidence === 'number' ? `（置信度 ${Math.round(box.confidence * 100)}%）` : '';
+  const next = await promptText(`修补并替换 "${box.text}" 为：${confidence}`, box.text);
   if (next == null || next === box.text) return;
   try {
     const outPng = wasm.edit_scanned_png(

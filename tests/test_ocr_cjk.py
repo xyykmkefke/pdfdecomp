@@ -39,6 +39,8 @@ def run_ocr_image(image: Image.Image, path: Path, size: int) -> tuple[str, int]:
         check=True,
     )
     boxes = json.loads(proc.stdout)
+    if boxes and not all(isinstance(b.get("confidence"), (int, float)) and 0.0 <= b["confidence"] <= 1.0 for b in boxes):
+        raise RuntimeError(f"OCR boxes missing 0..1 confidence: {boxes[:2]}")
     return "".join(b["text"] for b in boxes), len(boxes)
 
 

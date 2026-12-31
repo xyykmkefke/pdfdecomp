@@ -7,6 +7,7 @@ import path from 'node:path';
 const port = Number(process.argv[2] || 9225);
 const rawBaseUrl = process.argv[3] || 'http://127.0.0.1:4173';
 const baseUrl = rawBaseUrl.startsWith('http') ? rawBaseUrl : `http://${rawBaseUrl}`;
+const cjkSrc = process.argv[4] || '';
 const outDir = path.resolve('tests', 'e2e_out');
 fs.mkdirSync(outDir, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -74,7 +75,11 @@ try {
     20000,
   );
   const ocrToast = await evalJs(`document.getElementById('toast')?.textContent || ''`);
-  check('ocr finds line boxes', layer.boxes >= 5 && /OCR 识别到/.test(ocrToast), JSON.stringify({ boxes: layer.boxes, toast: ocrToast }));
+  check(
+    'ocr finds line boxes with confidence',
+    layer.boxes >= 5 && /OCR 识别到/.test(ocrToast) && typeof layer.first.confidence === 'number' && layer.first.confidence > 0,
+    JSON.stringify({ boxes: layer.boxes, confidence: layer.first.confidence, toast: ocrToast }),
+  );
   await send('Page.captureScreenshot', { format: 'png' }).then((shot) => {
     fs.writeFileSync(path.join(outDir, '17-ocr-scan-layer.png'), Buffer.from(shot.data, 'base64'));
   });
@@ -91,7 +96,11 @@ try {
     () => evalJs(`(() => { const input = document.querySelector('.modal-input'); return input ? { value: input.value, title: document.querySelector('.modal-title')?.textContent || '' } : null; })()`),
     'ocr edit modal',
   );
-  check('ocr box click opens edit prompt', !!modal && modal.value.length > 0 && modal.title.includes('修补并替换'), JSON.stringify(modal));
+  check(
+    'ocr box click opens edit prompt with confidence',
+    !!modal && modal.value.length > 0 && modal.title.includes('修补并替换') && modal.title.includes('置信度'),
+    JSON.stringify(modal),
+  );
   await evalJs(`(() => {
     const input = document.querySelector('.modal-input');
     input.value = 'OCR TEST';
@@ -108,6 +117,70 @@ try {
   await send('Page.captureScreenshot', { format: 'png' }).then((shot) => {
     fs.writeFileSync(path.join(outDir, '18-ocr-scan-edited.png'), Buffer.from(shot.data, 'base64'));
   });
+
+  if (cjkSrc) {
+    await send('Page.navigate', { url: `${baseUrl}/?src=${encodeURIComponent(cjkSrc)}` });
+    const cjkSummary = await waitFor(
+      () => evalJs(`window.__pdfdecomp && window.__pdfdecomp.state().summary`),
+      'Chinese scanned document summary',
+    );
+    check(
+      'open Chinese scanned page',
+      cjkSummary.scanned_page_count > 0 && cjkSummary.page_count === 1,
+      JSON.stringify(cjkSummary),
+    );
+    await evalJs(`document.getElementById('btn-ocr').click()`);
+    const cjkLayer = await waitFor(
+      () => evalJs(`(() => { const l = window.__pdfdecomp.ocrLayer(); return l && l.boxes && l.boxes.length >= 2 ? { pageIndex: l.pageIndex, boxes: l.boxes } : null; })()`),
+      'Chinese OCR line layer',
+      25000,
+    );
+    const cjkTexts = cjkLayer.boxes.map((b) => b.text);
+    check(
+      'Chinese OCR finds line boxes with confidence',
+      cjkTexts.some((t) => t.includes('中文扫描页面修补测试')) &&
+        cjkTexts.some((t) => t.includes('第二行中文识别内容')) &&
+        cjkLayer.boxes.every((b) => typeof b.confidence === 'number' && b.confidence > 0.5),
+      JSON.stringify({ boxes: cjkLayer.boxes.length, texts: cjkTexts, confidences: cjkLayer.boxes.map((b) => Number(b.confidence?.toFixed(2))) }),
+    );
+    await send('Page.captureScreenshot', { format: 'png' }).then((shot) => {
+      fs.writeFileSync(path.join(outDir, '19-ocr-scan-cjk-layer.png'), Buffer.from(shot.data, 'base64'));
+    });
+    const targetBox = cjkLayer.boxes.find((b) => b.text.includes('中文扫描')) || cjkLayer.boxes[0];
+    const cjkRect = await evalJs(`(() => { const d = window.__pdfdecomp; return d.ocrBoxRect(${JSON.stringify(targetBox)}); })()`);
+    if (!cjkRect) throw new Error('missing Chinese OCR box rect');
+    const cjkCanvasRect = await evalJs(`(() => { const r = document.getElementById('canvas').getBoundingClientRect(); return { left: r.left, top: r.top }; })()`);
+    const cjkClickX = cjkCanvasRect.left + cjkRect.x + cjkRect.w / 2;
+    const cjkClickY = cjkCanvasRect.top + cjkRect.y + cjkRect.h / 2;
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cjkClickX, y: cjkClickY });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: cjkClickX, y: cjkClickY, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: cjkClickX, y: cjkClickY, button: 'left', clickCount: 1 });
+    const cjkModal = await waitFor(
+      () => evalJs(`(() => { const input = document.querySelector('.modal-input'); return input ? { value: input.value, title: document.querySelector('.modal-title')?.textContent || '' } : null; })()`),
+      'Chinese OCR edit modal',
+    );
+    check(
+      'Chinese OCR box click opens edit prompt with confidence',
+      !!cjkModal && cjkModal.value.includes('中文扫描') && cjkModal.title.includes('置信度'),
+      JSON.stringify(cjkModal),
+    );
+    await evalJs(`(() => {
+      const input = document.querySelector('.modal-input');
+      input.value = '中文修补测试';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('.modal-actions button.primary').click();
+    })()`);
+    const cjkRepaired = await waitFor(
+      () => evalJs(`(() => { const t = document.getElementById('toast')?.textContent || ''; return t.includes('已修补扫描页') ? t : ''; })()`),
+      'Chinese scanned page repair toast',
+      25000,
+    );
+    const cjkCleared = await evalJs(`window.__pdfdecomp.ocrLayer() === null`);
+    check('Chinese OCR box edit repairs scan', /已修补扫描页/.test(cjkRepaired) && cjkCleared === true, cjkRepaired);
+    await send('Page.captureScreenshot', { format: 'png' }).then((shot) => {
+      fs.writeFileSync(path.join(outDir, '20-ocr-scan-cjk-edited.png'), Buffer.from(shot.data, 'base64'));
+    });
+  }
 } catch (err) {
   check('ocr scan e2e run', false, err instanceof Error ? err.message : String(err));
 }

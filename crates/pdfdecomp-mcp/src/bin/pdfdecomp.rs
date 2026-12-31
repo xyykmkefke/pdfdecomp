@@ -294,7 +294,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .map(|b| {
                     json!({
                         "x0": b.x0, "y0": b.y0, "x1": b.x1, "y1": b.y1,
-                        "text": b.text, "angle_deg": b.angle_deg, "ink_rgb": b.ink_rgb,
+                        "text": b.text, "confidence": b.confidence,
+                        "angle_deg": b.angle_deg, "ink_rgb": b.ink_rgb,
                     })
                 })
                 .collect();

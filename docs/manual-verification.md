@@ -25,7 +25,7 @@ runtime and a clean install state.
 2. Load the Edge extension from `packages/shell-edge-ext`, open a `.pdf`, and verify
    redirect to `viewer.html`.
 3. Run `python tests/run_browser_e2e.py` on the target OS and confirm editor/single/
-   ONNX/OCR CJK/OCR scan/bridge suites pass.
+   ONNX/OCR CJK/OCR scan (including the generated Chinese scanned PDF)/bridge suites pass.
 4. Run `python tests/run_extension_e2e.py` and confirm the extension redirect,
    viewer render, options DNR toggle, and bridge config checks pass. On Chrome 137+
    branded builds use Chrome for Testing/Chromium because `--load-extension` is ignored.
@@ -60,9 +60,13 @@ runtime and a clean install state.
    mixed digits, punctuation, extra-tier characters, 4-line page, and three degraded
    variants) should report accuracy 1.0 and the expected glyph box counts. Run
    `python tests/bench_ocr_cjk.py` for the informational 10-line timing baseline.
-2. In the web viewport, double-click a paragraph, append an emoji such as `😀`, and press
-   `Ctrl+Enter`. The commit should fail, the editor should stay open with a red
-   `缺少字形：😀 …` badge, and `Esc` should cancel without adding a patch.
+2. In the web viewport, open `scan_01.pdf` or the generated Chinese scan, click `OCR 扫描页`,
+   and confirm line boxes show confidence percentages in the repair prompt and low-confidence
+   lines are amber with a toast count. Click a line box, replace the text, and confirm the
+   scanned page is repaired.
+3. Double-click a paragraph, append an emoji such as `😀`, and press `Ctrl+Enter`. The commit
+   should fail, the editor should stay open with a red `缺少字形：😀 …` badge, and `Esc`
+   should cancel without adding a patch.
 
 ## Release verification
 

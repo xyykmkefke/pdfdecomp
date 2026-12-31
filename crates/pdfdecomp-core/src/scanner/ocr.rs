@@ -3,6 +3,7 @@ use image::{Rgb, RgbImage};
 use crate::error::{PdfDecompError, Result};
 
 type SplitCandidate = (f32, f32, usize, char, char, usize, usize, usize, usize);
+type SplitChoice = (usize, char, char, usize, usize, usize, usize, f32);
 type GlyphTemplate = (char, Vec<f32>, f32, f32, f32, f32);
 
 const CJK_OCR_CHARS: &str = include_str!("../../../../assets/ocr-cjk.txt");
@@ -20,6 +21,7 @@ pub struct OcrBox {
     pub x1: u32,
     pub y1: u32,
     pub text: String,
+    pub confidence: f32,
     pub angle_deg: f32,
     pub ink_rgb: [u8; 3],
 }
@@ -312,7 +314,7 @@ pub(crate) fn recognize_ascii_line_with_cache(
     groups.reverse();
     let mut out = Vec::new();
     for (s, e, gy0, gy1, best_ch, best_score, cjk_best) in groups {
-        let mut split: Option<(usize, char, char, usize, usize, usize, usize)> = None;
+        let mut split: Option<SplitChoice> = None;
         let mut best_cand: Option<SplitCandidate> = None;
         let width = e - s;
         if !cjk_best && width >= 12 && gy1 > gy0 + 7 {
@@ -371,7 +373,7 @@ pub(crate) fn recognize_ascii_line_with_cache(
                 }
                 if ls > 0.55 && rs > 0.55 && min_score > best_split_score && sum_score > best_split_sum {
                     best_split_sum = sum_score;
-                    split = Some((split_x, lc, rc, lgy0, lgy1, rgy0, rgy1));
+                    split = Some((split_x, lc, rc, lgy0, lgy1, rgy0, rgy1, min_score));
                 }
             }
         }
@@ -388,11 +390,11 @@ pub(crate) fn recognize_ascii_line_with_cache(
                         && min_score > 0.72
                         && sum_score > 1.45);
                 if heuristic {
-                    split = Some((split_x, lc, rc, lgy0, lgy1, rgy0, rgy1));
+                    split = Some((split_x, lc, rc, lgy0, lgy1, rgy0, rgy1, min_score));
                 }
             }
         }
-        let mut push_box = |bx0: usize, bx1: usize, by0: usize, by1: usize, ch_out: char| {
+        let mut push_box = |bx0: usize, bx1: usize, by0: usize, by1: usize, ch_out: char, confidence: f32| {
             let ch_out = if ch_out == 'I'
                 && has_internal_row_gap(&ink_d, cw, ch, bx0, bx1, by0, by1)
             {
@@ -410,16 +412,21 @@ pub(crate) fn recognize_ascii_line_with_cache(
                 x1: x0 + bx1 as u32,
                 y1: y0 + oy1,
                 text: ch_out.to_string(),
+                confidence: confidence.clamp(0.0, 1.0),
                 angle_deg: slope.atan().to_degrees(),
                 ink_rgb,
             });
         };
-        if let Some((split_x, lc, rc, lgy0, lgy1, rgy0, rgy1)) = split {
-            push_box(s, split_x, lgy0, lgy1, lc);
-            push_box(split_x, e, rgy0, rgy1, rc);
+        if let Some((split_x, lc, rc, lgy0, lgy1, rgy0, rgy1, confidence)) = split {
+            push_box(s, split_x, lgy0, lgy1, lc, confidence);
+            push_box(split_x, e, rgy0, rgy1, rc, confidence);
         } else {
-            let ch_out = if best_score > 0.25 { best_ch } else { '?' };
-            push_box(s, e, gy0, gy1, ch_out);
+            let (ch_out, confidence) = if best_score > 0.25 {
+                (best_ch, best_score)
+            } else {
+                ('?', 0.0)
+            };
+            push_box(s, e, gy0, gy1, ch_out, confidence);
         }
     }
     normalize_cjk_punctuation(&mut out);
@@ -873,6 +880,7 @@ mod tests {
             x1: 10,
             y1: 10,
             text: text.to_string(),
+            confidence: 1.0,
             angle_deg: 0.0,
             ink_rgb: [30, 30, 35],
         }
@@ -924,5 +932,6 @@ mod tests {
         let text: String = boxes.iter().map(|b| b.text.as_str()).collect();
         assert_eq!(text, "中文识别");
         assert_eq!(boxes.len(), 4);
+        assert!(boxes.iter().all(|b| b.confidence > 0.6 && b.confidence <= 1.0));
     }
 }

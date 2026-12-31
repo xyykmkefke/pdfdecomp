@@ -1,5 +1,13 @@
 # Changelog
 
+## Sixteenth-round polish — 2026-12-31
+
+### OCR confidence and Chinese scanned-page E2E
+- OCR glyph boxes now carry a `confidence` score (0–1) from the template matcher through the native CLI and WASM JSON; line boxes average glyph confidence.
+- Web viewport displays low-confidence lines (`< 0.72`) with amber boxes, reports the count in the OCR toast, and shows `置信度 XX%` in the repair prompt.
+- `tests/e2e-ocr-cjk.mjs` asserts glyph confidence (min > 0.5, mean > 0.8; 4/4); `tests/e2e-ocr-scan.mjs` checks confidence in the line layer and repair prompt and now also runs a generated Chinese scanned PDF end-to-end (open PDF, OCR 3 lines with confidence, click line box, replace with Chinese text, repair; 9/9).
+- `tests/run_browser_e2e.py` generates the Chinese scan PDF with Pillow and forces UTF-8 stdout/stderr so emoji output does not crash on GBK consoles.
+
 ## v0.1.2 — 2026-12-31
 
 ### Highlights

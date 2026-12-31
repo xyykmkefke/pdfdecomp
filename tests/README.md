@@ -28,8 +28,8 @@ PdfDecomp 的测试与验收脚本。
 | `verify_release_assets.py` | 校验已发布 GitHub Release 的资产下载 SHA-256 与 `SHA256SUMS.txt`/API digest 一致 |
 | `e2e-browser.mjs` | Edge CDP 浏览器端到端（编辑、重排、缺字提示、Portal、保存） |
 | `e2e-onnx.mjs` | ONNX 版面 E2E（23 框、overlay、PNG、下载进度、来源标签、缓存命中、坏模型/404 回退） |
-| `e2e-ocr-cjk.mjs` | 浏览器 WASM 中文 OCR（`ocr_png` 识别中文长句 18 字形） |
-| `e2e-ocr-scan.mjs` | 扫描页 OCR 行框与点击修补（`scan_01.pdf` 9 行/343 字形） |
+| `e2e-ocr-cjk.mjs` | 浏览器 WASM 中文 OCR（`ocr_png` 识别中文长句 18 字形并校验置信度） |
+| `e2e-ocr-scan.mjs` | 扫描页 OCR 行框与点击修补（`scan_01.pdf` 9 行/343 字形 + 生成的中文扫描 PDF 3 行中文识别/修补） |
 | `e2e-single.mjs` | 单文件 HTML `file://` 打开与状态导出 |
 | `e2e-extension.mjs` | Edge 扩展重定向、DNR 开关、bridge 配置 |
 | `e2e-bridge.mjs` | 桥接断线自动/手动重连 |

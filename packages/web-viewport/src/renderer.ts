@@ -106,6 +106,7 @@ export interface OcrBox {
   x1: number;
   y1: number;
   text: string;
+  confidence?: number;
   angle_deg: number;
   ink_rgb: [number, number, number];
 }
@@ -1127,12 +1128,21 @@ export class SpatialRenderer {
         const y0 = a.y * dpr;
         const x1 = b.x * dpr;
         const y1 = b.y * dpr;
-        this.pushSolidQuad(solidOver, x0, y0, x1, y1, [0.43, 0.66, 1.0, 0.16]);
+        const lowConfidence = typeof box.confidence === 'number' && box.confidence < 0.72;
+        this.pushSolidQuad(
+          solidOver,
+          x0,
+          y0,
+          x1,
+          y1,
+          lowConfidence ? [1.0, 0.62, 0.18, 0.18] : [0.43, 0.66, 1.0, 0.16],
+        );
+        const stroke: [number, number, number, number] = lowConfidence ? [1.0, 0.68, 0.22, 0.95] : accent;
         const w = 1.2 * dpr;
-        this.pushSolidQuad(solidOver, x0, y0, x1, y0 + w, accent);
-        this.pushSolidQuad(solidOver, x0, y1 - w, x1, y1, accent);
-        this.pushSolidQuad(solidOver, x0, y0, x0 + w, y1, accent);
-        this.pushSolidQuad(solidOver, x1 - w, y0, x1, y1, accent);
+        this.pushSolidQuad(solidOver, x0, y0, x1, y0 + w, stroke);
+        this.pushSolidQuad(solidOver, x0, y1 - w, x1, y1, stroke);
+        this.pushSolidQuad(solidOver, x0, y0, x0 + w, y1, stroke);
+        this.pushSolidQuad(solidOver, x1 - w, y0, x1, y1, stroke);
       }
     }
 
@@ -1308,9 +1318,10 @@ export class SpatialRenderer {
         if (!r) continue;
         const a = this.displayToScreen(layer.pageIndex, r.x0, r.y0);
         const b = this.displayToScreen(layer.pageIndex, r.x1, r.y1);
-        ctx.fillStyle = 'rgba(110,168,254,0.16)';
+        const lowConfidence = typeof box.confidence === 'number' && box.confidence < 0.72;
+        ctx.fillStyle = lowConfidence ? 'rgba(255,158,46,0.18)' : 'rgba(110,168,254,0.16)';
         ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
-        ctx.strokeStyle = 'rgba(110,168,254,0.95)';
+        ctx.strokeStyle = lowConfidence ? 'rgba(255,173,56,0.95)' : 'rgba(110,168,254,0.95)';
         ctx.lineWidth = 1.2;
         ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
         ctx.fillStyle = '#e8edf5';

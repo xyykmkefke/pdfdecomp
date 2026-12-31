@@ -19,6 +19,10 @@ import time
 import urllib.request
 from pathlib import Path
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "packages" / "web-viewport" / "dist"
 SINGLE_HTML = ROOT / "release" / "paper_01.pdfdecomp.html"
@@ -77,6 +81,25 @@ def write_cjk_sample(path: Path) -> bool:
     ImageDraw.Draw(image).text((40, 30), "这是一段中文识别样例，包含标点符号。", font=font, fill=(30, 30, 35))
     path.parent.mkdir(parents=True, exist_ok=True)
     image.save(path)
+    return True
+
+
+def write_cjk_scan_pdf(path: Path) -> bool:
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except Exception:
+        return False
+    size = 36
+    width, height = int(size * 60 * 0.707), size * 60
+    font = ImageFont.truetype(str(ROOT / "assets" / "fallback-sans.ttf"), size)
+    image = Image.new("RGB", (width, height), (248, 246, 240))
+    draw = ImageDraw.Draw(image)
+    y = int(height * 0.1)
+    for line in ("中文扫描页面修补测试", "第二行中文识别内容", "PdfDecomp 2026"):
+        draw.text((int(width * 0.09), y), line, font=font, fill=(30, 30, 35))
+        y += int(size * 2.4)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image.save(path, "PDF", resolution=200.0)
     return True
 
 
@@ -162,7 +185,12 @@ def main() -> int:
             else:
                 results.append({"suite": "e2e-ocr-cjk", "ok": True, "skipped": True, "reason": "Pillow unavailable"})
         if not args.skip_ocr_scan:
-            suites.append(("e2e-ocr-scan", ["node", "tests/e2e-ocr-scan.mjs", str(args.cdp_port), base_url]))
+            scan_cmd = ["node", "tests/e2e-ocr-scan.mjs", str(args.cdp_port), base_url]
+            cjk_pdf = ROOT / "tests" / "e2e_out" / "scan_cjk.pdf"
+            if write_cjk_scan_pdf(cjk_pdf):
+                shutil.copyfile(cjk_pdf, DIST / "scan_cjk.pdf")
+                scan_cmd.append("/scan_cjk.pdf")
+            suites.append(("e2e-ocr-scan", scan_cmd))
         if not args.skip_bridge:
             suites.append(("e2e-bridge", ["node", "tests/e2e-bridge.mjs", str(args.cdp_port), base_url, str(bridge_port)]))
 

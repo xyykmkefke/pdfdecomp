@@ -67,10 +67,21 @@ try {
     const bytes = new Uint8Array(raw.length);
     for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
     const boxes = JSON.parse(window.__pdfdecomp.wasm.ocr_png(bytes, 48));
-    return { text: boxes.map((b) => b.text).join(''), boxes: boxes.length };
+    const confidences = boxes.map((b) => b.confidence);
+    return {
+      text: boxes.map((b) => b.text).join(''),
+      boxes: boxes.length,
+      minConfidence: Math.min(...confidences),
+      meanConfidence: confidences.reduce((sum, c) => sum + c, 0) / confidences.length,
+    };
   })()`);
   check('ocr_png returns Chinese boxes', result.boxes >= 16, `boxes=${result.boxes}`);
   check('ocr_png recognizes Chinese sentence', result.text === expected, result.text);
+  check(
+    'ocr_png reports glyph confidence',
+    Number.isFinite(result.minConfidence) && result.minConfidence > 0.5 && result.meanConfidence > 0.8,
+    `min=${result.minConfidence?.toFixed(3)} mean=${result.meanConfidence?.toFixed(3)}`,
+  );
   const shot = await send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(outDir, '16-ocr-cjk.png'), Buffer.from(shot.data, 'base64'));
 } catch (err) {
