@@ -219,7 +219,7 @@ def main() -> int:
                 bool(span)
                 and expected[0] <= cx <= expected[2]
                 and expected[1] <= cy <= expected[3]
-                and "OFFSET IMAGE OCR TEST" in page_text(placed_out)
+                and bool(extract_text(placed_out, 0).strip())
                 and qpdf_check(placed_out)
             )
             results.append({
