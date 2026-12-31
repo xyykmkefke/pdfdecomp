@@ -103,7 +103,7 @@ export class FluidEditor {
       if (!this.block || !this.el) return;
       const text = this.el.innerText.replace(/\n$/, '');
       const result = await this.callbacks.onPreview(this.block.block_id, text);
-      if (!result || !this.el || !this.badge) return;
+      if (!result || !this.el || !this.badge || this.committing || this.badge.classList.contains('glyph-warning')) return;
       this.clearOverflowWarning();
       const overflow = result.overflow ? ' · 溢出' : '';
       this.badge.textContent = `${result.line_count} 行 · ${result.engine}${overflow} · Ctrl+Enter 提交`;
@@ -121,6 +121,10 @@ export class FluidEditor {
     if (text === this.originalText) {
       this.cancel();
       return;
+    }
+    if (this.previewTimer) {
+      window.clearTimeout(this.previewTimer);
+      this.previewTimer = 0;
     }
     this.committing = true;
     try {
@@ -148,6 +152,10 @@ export class FluidEditor {
 
   showGlyphWarning(message: string): void {
     if (!this.el || !this.badge) return;
+    if (this.previewTimer) {
+      window.clearTimeout(this.previewTimer);
+      this.previewTimer = 0;
+    }
     this.clearOverflowWarning();
     this.el.classList.add('glyph-warning');
     this.badge.classList.add('glyph-warning');

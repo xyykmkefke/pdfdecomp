@@ -8,6 +8,8 @@ scripts and cleans everything up. Skips cleanly when no browser is available.
 from __future__ import annotations
 
 import argparse
+import functools
+import http.server
 import json
 import os
 import shutil
@@ -15,6 +17,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -164,16 +167,22 @@ def main() -> int:
     if REPAIRED_CJK_PDF.exists():
         REPAIRED_CJK_PDF.unlink()
     server = None
+    server_thread = None
     browser_proc = None
     results = []
     browser_log_handle = None
     try:
         base_url = f"http://127.0.0.1:{http_port}"
-        server = subprocess.Popen(
-            [sys.executable, "-m", "http.server", str(http_port), "--bind", "127.0.0.1", "--directory", str(DIST)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+
+        class QuietHandler(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, format, *args):
+                pass
+
+        handler = functools.partial(QuietHandler, directory=str(DIST))
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", http_port), handler)
+        server.daemon_threads = True
+        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        server_thread.start()
         browser_log_handle = browser_log.open("wb")
         browser_proc = subprocess.Popen(
             [
@@ -272,7 +281,11 @@ def main() -> int:
         if browser_log_handle is not None:
             browser_log_handle.close()
         stop_process(browser_proc)
-        stop_process(server)
+        if server is not None:
+            server.shutdown()
+            server.server_close()
+            if server_thread is not None:
+                server_thread.join(timeout=5)
         time.sleep(0.5)
         for _ in range(10):
             try:
