@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "0 18 * * *"
 
 jobs:
   core-and-regression:
@@ -38,6 +40,7 @@ jobs:
           python tests/test_ocr_degraded.py
           python tests/test_ocr_multilingual.py
           python tests/test_ocr_cjk.py
+          python tests/test_ocr_layer.py
           python tests/test_tooling.py
           python tests/test_multi_edit.py
       - name: Optional real PDF regression
@@ -68,6 +71,7 @@ jobs:
           python tests/test_ocr_degraded.py
           python tests/test_ocr_multilingual.py
           python tests/test_ocr_cjk.py
+          python tests/test_ocr_layer.py
           python tests/test_tooling.py
           python tests/test_layout_onnx.py
           python tests/test_bridge.py
@@ -100,6 +104,7 @@ jobs:
           python tests/test_ocr_degraded.py
           python tests/test_ocr_multilingual.py
           python tests/test_ocr_cjk.py
+          python tests/test_ocr_layer.py
           python tests/test_tooling.py
           python tests/test_layout_onnx.py
           python tests/test_bridge.py
@@ -107,7 +112,7 @@ jobs:
           python tests/test_multi_edit.py
 
   windows-installer:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -133,7 +138,7 @@ jobs:
         run: python tests/installer_smoke.py
 
   real-pdfs:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -155,7 +160,7 @@ jobs:
         run: python tests/real_pdf_regression.py
 
   browser-e2e:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
     env:
       CHROME_FOR_TESTING_VERSION: "159.0.8154.112"
@@ -172,6 +177,8 @@ jobs:
           python-version: "3.12"
       - name: Install wasm-bindgen-cli, web dependencies, and bridge Python deps
         run: |
+          sudo apt-get update
+          sudo apt-get install -y qpdf
           cargo install wasm-bindgen-cli --version 0.2.131 --locked
           npm install --prefix packages/web-viewport
           python -m pip install websockets pillow

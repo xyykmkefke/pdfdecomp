@@ -245,6 +245,35 @@ pub fn replace_scanned_image(page_index: u32, png_bytes: &[u8]) -> Result<String
     Ok(summary)
 }
 
+/// Append an invisible searchable OCR text layer to a scanned page.
+#[wasm_bindgen]
+pub fn add_ocr_text_layer(
+    page_index: u32,
+    boxes_json: &str,
+    image_width: u32,
+    image_height: u32,
+) -> Result<String, JsValue> {
+    let lines: Vec<pdfdecomp_core::patcher::ocr_layer::OcrTextLine> =
+        serde_json::from_str(boxes_json).map_err(js_err)?;
+    let summary = with_session(|s| {
+        let out = pdfdecomp_core::patcher::ocr_layer::add_ocr_text_layer(
+            &s.ir,
+            page_index,
+            &lines,
+            image_width,
+            image_height,
+        )
+        .map_err(js_err)?;
+        s.ir.source_bytes_len = out.len();
+        s.ir.source_bytes = out;
+        serde_json::to_string(&s.summary()).map_err(js_err)
+    })?;
+    STATE.with(|cell| {
+        cell.borrow_mut().renderer = None;
+    });
+    Ok(summary)
+}
+
 /// OCR a scanned PNG with the lightweight ASCII template engine.
 #[wasm_bindgen]
 pub fn ocr_png(png_bytes: &[u8], font_size: f32) -> Result<String, JsValue> {

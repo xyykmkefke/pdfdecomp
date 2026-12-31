@@ -74,6 +74,7 @@ const btnSaveAs = document.getElementById('btn-save-as') as HTMLButtonElement;
 const btnFit = document.getElementById('btn-fit') as HTMLButtonElement;
 const btnFitAll = document.getElementById('btn-fit-all') as HTMLButtonElement;
 const btnOcr = document.getElementById('btn-ocr') as HTMLButtonElement;
+const btnOcrAll = document.getElementById('btn-ocr-all') as HTMLButtonElement;
 const btnLayout = document.getElementById('btn-layout') as HTMLButtonElement;
 const btnModel = document.getElementById('btn-model') as HTMLButtonElement;
 const btnState = document.getElementById('btn-state') as HTMLButtonElement;
@@ -94,7 +95,7 @@ let bridgeStatus: BridgeStatus | null = null;
 let fileHandle: FileSystemFileHandle | null = null;
 let lastPatch: PatchOutcome | null = null;
 let toastTimer = 0;
-let ocrState: { pageIndex: number; png: Uint8Array; bitmap: ImageBitmap } | null = null;
+let ocrState: { pageIndex: number; png: Uint8Array; bitmap: ImageBitmap; boxes: OcrBox[] } | null = null;
 let localFontsReady = false;
 let layoutDetections: Record<number, LayoutDetection[]> = {};
 let layoutStatus: { used: boolean; reason?: string; source?: string } | null = null;
@@ -244,6 +245,7 @@ function refreshFromWasm(resetCamera: boolean): void {
     renderer.refreshDocument(pages, blocks, links);
   }
   btnOcr.hidden = summary.scanned_page_count === 0;
+  btnOcrAll.hidden = summary.scanned_page_count <= 1;
   updateStatus();
   updatePageInfo();
 }
@@ -662,24 +664,73 @@ async function runOcrOnPage(pageIndex: number): Promise<void> {
     const glyphBoxes = JSON.parse(wasm.ocr_png(png, ocrFontSize)) as OcrBox[];
     const boxes = groupOcrLines(glyphBoxes);
     renderer.setOcrLayer(pageIndex, bitmap.width, bitmap.height, boxes);
-    ocrState = { pageIndex, png, bitmap };
+    ocrState = { pageIndex, png, bitmap, boxes };
+    let layerNote = '';
+    try {
+      const updated = JSON.parse(
+        wasm.add_ocr_text_layer(pageIndex, JSON.stringify(boxes), bitmap.width, bitmap.height),
+      ) as DocumentSummary;
+      summary = updated;
+      updateStatus();
+      layerNote = ' · 已写入可搜索文本层';
+    } catch (err) {
+      console.warn('add_ocr_text_layer failed', err);
+    }
     const lowCount = boxes.filter((b) => typeof b.confidence === 'number' && b.confidence < 0.72).length;
     const lowHint = lowCount > 0 ? ` · 低置信度 ${lowCount} 行（橙色框）` : '';
-    toast(`OCR 识别到 ${boxes.length} 行文本（${glyphBoxes.length} 字形）${lowHint} · 点击行框进行修补替换`);
+    toast(`OCR 识别到 ${boxes.length} 行文本（${glyphBoxes.length} 字形）${lowHint}${layerNote} · 点击行框进行修补替换`);
   } catch (err) {
     console.error(err);
     toast(`OCR 失败：${err instanceof Error ? err.message : String(err)}`, 5000);
   }
 }
 
+async function runOcrAllScannedPages(): Promise<void> {
+  const scanned = pages.filter((p) => p.is_scanned_image);
+  if (scanned.length === 0) {
+    toast('没有可 OCR 的扫描页');
+    return;
+  }
+  let done = 0;
+  let failed = 0;
+  let totalLines = 0;
+  let totalGlyphs = 0;
+  for (const page of scanned) {
+    try {
+      const png = wasm.get_page_image_png(page.page_index);
+      if (!png || png.length === 0) continue;
+      const bitmap = await createImageBitmap(bytesToBlob(png, 'image/png'));
+      const ocrFontSize = Math.max(12, Math.round(bitmap.height / 60));
+      const glyphBoxes = JSON.parse(wasm.ocr_png(png, ocrFontSize)) as OcrBox[];
+      const boxes = groupOcrLines(glyphBoxes);
+      const updated = JSON.parse(
+        wasm.add_ocr_text_layer(page.page_index, JSON.stringify(boxes), bitmap.width, bitmap.height),
+      ) as DocumentSummary;
+      summary = updated;
+      renderer.setOcrLayer(page.page_index, bitmap.width, bitmap.height, boxes);
+      ocrState = { pageIndex: page.page_index, png, bitmap, boxes };
+      done += 1;
+      totalLines += boxes.length;
+      totalGlyphs += glyphBoxes.length;
+    } catch (err) {
+      console.error('batch OCR failed', page.page_index, err);
+      failed += 1;
+    }
+  }
+  updateStatus();
+  const failHint = failed > 0 ? ` · ${failed} 页失败` : '';
+  toast(`批量 OCR 完成 ${done}/${scanned.length} 页 · ${totalLines} 行（${totalGlyphs} 字形）· 已写入可搜索文本层${failHint}`);
+}
+
 async function handleOcrBoxClick(pageIndex: number, box: OcrBox): Promise<void> {
-  if (!ocrState || ocrState.pageIndex !== pageIndex) return;
+  const state = ocrState;
+  if (!state || state.pageIndex !== pageIndex) return;
   const confidence = typeof box.confidence === 'number' ? `（置信度 ${Math.round(box.confidence * 100)}%）` : '';
   const next = await promptText(`修补并替换 "${box.text}" 为：${confidence}`, box.text);
   if (next == null || next === box.text) return;
   try {
     const outPng = wasm.edit_scanned_png(
-      ocrState.png,
+      state.png,
       Math.round(box.x0),
       Math.round(box.y0),
       Math.round(box.x1),
@@ -691,10 +742,22 @@ async function handleOcrBoxClick(pageIndex: number, box: OcrBox): Promise<void> 
     renderer.setScannedBitmap(pageIndex, bitmap);
     renderer.clearOcrLayer();
     ocrState = null;
-    const updated = JSON.parse(wasm.replace_scanned_image(pageIndex, outPng)) as DocumentSummary;
+    let updated = JSON.parse(wasm.replace_scanned_image(pageIndex, outPng)) as DocumentSummary;
+    let layerNote = '';
+    try {
+      const updatedBoxes = state.boxes.map((b) =>
+        b === box || (b.x0 === box.x0 && b.y0 === box.y0 && b.text === box.text) ? { ...b, text: next } : b,
+      );
+      updated = JSON.parse(
+        wasm.add_ocr_text_layer(pageIndex, JSON.stringify(updatedBoxes), bitmap.width, bitmap.height),
+      ) as DocumentSummary;
+      layerNote = ' · 已更新可搜索文本层';
+    } catch (err) {
+      console.warn('update OCR text layer failed', err);
+    }
     summary = updated;
     updateStatus();
-    toast('已修补扫描页并重排文字 · 可 Ctrl+S 保存');
+    toast(`已修补扫描页并重排文字${layerNote} · 可 Ctrl+S 保存`);
   } catch (err) {
     console.error(err);
     toast(`修补失败：${err instanceof Error ? err.message : String(err)}`, 5000);
@@ -993,6 +1056,7 @@ async function bootstrap(): Promise<void> {
     const target = scanned ? scanned.page_index : currentPageIndex();
     void runOcrOnPage(target);
   });
+  btnOcrAll.addEventListener('click', () => void runOcrAllScannedPages());
   btnState.addEventListener('click', () => exportState());
   btnReset.addEventListener('click', () => window.location.reload());
 

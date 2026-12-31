@@ -34,6 +34,9 @@ PYTHONIOENCODING=utf-8 python tests/test_ocr_multilingual.py
 echo "== OCR CJK (Simplified Chinese) =="
 PYTHONIOENCODING=utf-8 python tests/test_ocr_cjk.py
 
+echo "== OCR searchable text layer =="
+PYTHONIOENCODING=utf-8 python tests/test_ocr_layer.py
+
 echo "== tooling checks =="
 PYTHONIOENCODING=utf-8 python tests/test_tooling.py
 

@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Searchable OCR text layer checks: extraction, qpdf validity, idempotence, pixel stability."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import pymupdf
+from PIL import Image, ImageDraw, ImageFont
+
+ROOT = Path(__file__).resolve().parent.parent
+CLI = ROOT / "target" / "release" / ("pdfdecomp.exe" if os.name == "nt" else "pdfdecomp")
+QPDF = Path(os.environ.get("QPDF") or shutil.which("qpdf") or r"C:\Program Files\qpdf\bin\qpdf.exe")
+SCAN = ROOT / "tests" / "fixtures" / "scan_01.pdf"
+FONT = ROOT / "assets" / "fallback-sans.ttf"
+
+EXPECTED_LINES = [
+    "SCANNED DOCUMENT 01",
+    "PdfDecomp scanned-page inpainting benchmark",
+    "This page is a raster scan with paper texture and scanner noise.",
+    "The local OCR pass locates each glyph box before editing.",
+    "Patch-based inpainting removes the old ink without diffusion.",
+    "Replacement text is rasterized with matched ink and metrics.",
+    "Invoice Number: INV-2026-0000",
+    "Total Amount: 12800.00 USD",
+    "Approved by: Document Runtime Lab",
+]
+CJK_LINES = ["中文扫描页面修补测试", "第二行中文识别内容", "PdfDecomp 2026"]
+
+
+def qpdf_check(path: Path) -> bool:
+    if not QPDF.exists():
+        return False
+    proc = subprocess.run([str(QPDF), "--check", str(path)], capture_output=True, text=True)
+    return proc.returncode == 0
+
+
+def run_layer(pdf: Path, out: Path, page: int = 0) -> dict:
+    proc = subprocess.run(
+        [str(CLI), "ocr-layer", str(pdf), str(page), "--out", str(out)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    return json.loads(proc.stdout)
+
+
+def page_text(path: Path) -> str:
+    with pymupdf.open(path) as doc:
+        return doc[0].get_text()
+
+
+def render_pixels(path: Path) -> bytes:
+    with pymupdf.open(path) as doc:
+        return doc[0].get_pixmap(dpi=72).samples
+
+
+def write_cjk_scan(path: Path) -> None:
+    size = 36
+    width, height = int(size * 60 * 0.707), size * 60
+    font = ImageFont.truetype(str(FONT), size)
+    image = Image.new("RGB", (width, height), (248, 246, 240))
+    draw = ImageDraw.Draw(image)
+    y = int(height * 0.1)
+    for line in CJK_LINES:
+        draw.text((int(width * 0.09), y), line, font=font, fill=(30, 30, 35))
+        y += int(size * 2.4)
+    image.save(path, "PDF", resolution=200.0)
+
+
+def main() -> int:
+    if not CLI.exists():
+        print(f"missing CLI: {CLI}")
+        return 1
+    results = []
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+        original_text = page_text(SCAN)
+        results.append({"name": "scan_has_no_text_layer", "ok": original_text.strip() == ""})
+        original_pixels = render_pixels(SCAN)
+        out = tmp / "scan_layer.pdf"
+        info = run_layer(SCAN, out)
+        text = page_text(out)
+        missing = [line for line in EXPECTED_LINES if line not in text]
+        results.append({
+            "name": "extracts_all_english_lines",
+            "ok": not missing and info["lines"] == 9 and info["glyph_boxes"] == 343,
+            "detail": f"lines={info['lines']} boxes={info['glyph_boxes']} missing={missing}",
+        })
+        results.append({"name": "english_qpdf_valid", "ok": qpdf_check(out)})
+        results.append({"name": "english_rendering_unchanged", "ok": render_pixels(out) == original_pixels})
+
+        out2 = tmp / "scan_layer2.pdf"
+        run_layer(out, out2)
+        text2 = page_text(out2)
+        results.append({
+            "name": "repeat_ocr_replaces_layer",
+            "ok": text2 == text and text2.count("SCANNED DOCUMENT 01") == 1 and qpdf_check(out2),
+            "detail": f"count={text2.count('SCANNED DOCUMENT 01')}",
+        })
+
+        cjk_pdf = tmp / "scan_cjk.pdf"
+        write_cjk_scan(cjk_pdf)
+        cjk_out = tmp / "scan_cjk_layer.pdf"
+        cjk_info = run_layer(cjk_pdf, cjk_out)
+        cjk_text = page_text(cjk_out)
+        results.append({
+            "name": "extracts_chinese_lines",
+            "ok": all(line in cjk_text for line in CJK_LINES) and cjk_info["lines"] == 3,
+            "detail": f"lines={cjk_info['lines']} text={cjk_text!r}",
+        })
+        results.append({"name": "chinese_qpdf_valid", "ok": qpdf_check(cjk_out)})
+        results.append({
+            "name": "chinese_rendering_unchanged",
+            "ok": render_pixels(cjk_out) == render_pixels(cjk_pdf),
+        })
+
+    ok = all(item["ok"] for item in results)
+    print(json.dumps({"ok": ok, "results": results}, ensure_ascii=False, indent=2))
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

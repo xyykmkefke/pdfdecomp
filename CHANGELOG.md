@@ -1,5 +1,15 @@
 # Changelog
 
+## Seventeenth-round polish — 2026-12-31
+
+### Searchable OCR text layer and batch OCR
+- Added `patcher::ocr_layer`: appends an invisible (`3 Tr`) text layer to scanned pages via an incremental update, with a subset fallback font + ToUnicode CMap, horizontal `Tz` fitting, and replacement of previous PdfDecomp OCR layer streams so repeated OCR/repair does not duplicate text.
+- `pdfdecomp ocr-layer <pdf> <page> --out <out.pdf>` OCRs a scanned page and writes a searchable PDF; WASM exposes `add_ocr_text_layer(page_index, boxes_json, width, height)`.
+- Web viewport automatically writes/updates the searchable text layer when running `OCR 扫描页`, and adds `OCR 全部扫描页` for batch OCR across scanned pages; toasts report text-layer writes and low-confidence lines.
+- Added `tests/test_ocr_layer.py` (8 checks: English/Chinese extraction, qpdf validity, repeat replacement, pixel-identical rendering) wired into `verify.sh` and all three core CI jobs; `e2e-ocr-scan.mjs` extended to 14/14 (text-layer assertions, Chinese two-line repair exported and qpdf-checked, 2-page batch OCR, blurred low-confidence scan).
+- CI: added nightly schedule (`18:00 UTC`) so `real-pdfs`, `browser-e2e` (with qpdf), and `windows-installer` run on schedule in addition to `workflow_dispatch`.
+- 36px Chinese benchmark is now exact across 36/48/60px: added a conservative low-confidence context correction for `雨`→`第` before numerals/page units, with a core unit test (core tests now 36).
+
 ## Sixteenth-round polish — 2026-12-31
 
 ### OCR confidence and Chinese scanned-page E2E

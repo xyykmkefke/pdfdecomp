@@ -1,5 +1,6 @@
 pub mod content_writer;
 pub mod incremental;
+pub mod ocr_layer;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 #[cfg(target_arch = "wasm32")]
@@ -570,7 +571,7 @@ pub fn preview_reflow(ir: &DocumentIR, block_id: NodeId, new_text: &str) -> Resu
     reflow_text(&input)
 }
 
-fn unique_font_resource(ir: &DocumentIR, base: &str) -> String {
+pub(crate) fn unique_font_resource(ir: &DocumentIR, base: &str) -> String {
     if !ir.font_registry.iter().any(|f| f.resource_name == base) {
         return base.to_string();
     }

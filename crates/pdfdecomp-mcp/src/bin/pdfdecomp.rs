@@ -84,6 +84,15 @@ enum Commands {
         #[arg(long, default_value_t = 28.0)]
         font_size: f32,
     },
+    /// OCR a scanned PDF page and append a searchable invisible text layer.
+    OcrLayer {
+        pdf: PathBuf,
+        page: u32,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long)]
+        font_size: Option<f32>,
+    },
     /// Decode a DocLayout-YOLO ONNX output tensor from JSON.
     LayoutDetect {
         /// JSON file: { output: number[], shape: number[], width, height, media_box?: [x0,y0,x1,y1] }
@@ -300,6 +309,40 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 })
                 .collect();
             println!("{}", serde_json::to_string_pretty(&payload)?);
+        }
+        Commands::OcrLayer { pdf, page, out, font_size } => {
+            let session = DocumentSession::open_path(&pdf)?;
+            let png = pdfdecomp_core::pipeline::page_image_png(&session.ir, page)?
+                .ok_or("page has no image XObject")?;
+            let img = image::load_from_memory(&png)?.to_rgb8();
+            let size = font_size.unwrap_or_else(|| ((img.height() as f32) / 60.0).round().max(12.0));
+            let boxes = pdfdecomp_core::scanner::recognize_page_ascii(
+                img.as_raw(),
+                img.width(),
+                img.height(),
+                pdfdecomp_core::font::FALLBACK_SANS_BYTES,
+                size,
+            )?;
+            let lines = pdfdecomp_core::patcher::ocr_layer::group_ocr_boxes(&boxes);
+            let bytes = pdfdecomp_core::patcher::ocr_layer::add_ocr_text_layer(
+                &session.ir,
+                page,
+                &lines,
+                img.width(),
+                img.height(),
+            )?;
+            std::fs::write(&out, &bytes)?;
+            println!(
+                "{}",
+                json!({
+                    "output": out,
+                    "bytes": bytes.len(),
+                    "page": page,
+                    "glyph_boxes": boxes.len(),
+                    "lines": lines.len(),
+                    "text": lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(),
+                })
+            );
         }
         Commands::LayoutDetect {
             input,

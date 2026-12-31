@@ -430,7 +430,35 @@ pub(crate) fn recognize_ascii_line_with_cache(
         }
     }
     normalize_cjk_punctuation(&mut out);
+    normalize_low_confidence_cjk_context(&mut out);
     Ok(out)
+}
+
+/// Conservative context fix for a known low-resolution CJK confusion: a
+/// low-confidence `雨` immediately before a number/page unit is usually `第`.
+fn normalize_low_confidence_cjk_context(boxes: &mut [OcrBox]) {
+    const PAGE_UNITS: &[&str] = &[
+        "页", "章", "节", "回", "次", "名", "位", "条", "项", "届", "年", "月", "日", "周", "天",
+        "号", "版", "卷", "期", "集", "课", "题", "步", "层", "类", "种", "批", "组", "排", "行",
+        "一", "二", "三", "四", "五", "六", "七", "八", "九", "十",
+    ];
+    for i in 0..boxes.len() {
+        if boxes[i].text != "雨" || boxes[i].confidence >= 0.75 {
+            continue;
+        }
+        let Some(next) = boxes.get(i + 1) else {
+            continue;
+        };
+        let next_text = next.text.as_str();
+        let starts_digit = next_text
+            .chars()
+            .next()
+            .map(|c| c.is_ascii_digit())
+            .unwrap_or(false);
+        if starts_digit || PAGE_UNITS.contains(&next_text) {
+            boxes[i].text = "第".to_string();
+        }
+    }
 }
 
 fn normalize_cjk_punctuation(boxes: &mut [OcrBox]) {
@@ -899,6 +927,25 @@ mod tests {
         normalize_cjk_punctuation(&mut boxes);
         assert_eq!(boxes[1].text, "，");
         assert_eq!(boxes[4].text, ",");
+    }
+
+    #[test]
+    fn corrects_low_confidence_yu_before_page_context() {
+        let mut boxes = vec![
+            box_with("雨"),
+            box_with("12"),
+            box_with("页"),
+            box_with("雨"),
+            box_with("水"),
+        ];
+        boxes[0].confidence = 0.68;
+        boxes[3].confidence = 0.68;
+        normalize_low_confidence_cjk_context(&mut boxes);
+        assert_eq!(boxes[0].text, "第");
+        assert_eq!(boxes[3].text, "雨");
+        boxes[3].confidence = 0.9;
+        normalize_low_confidence_cjk_context(&mut boxes);
+        assert_eq!(boxes[3].text, "雨");
     }
 
     #[test]

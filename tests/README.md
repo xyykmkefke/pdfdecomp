@@ -12,6 +12,7 @@ PdfDecomp 的测试与验收脚本。
 | `test_ocr_degraded.py` | 退化扫描件 OCR 鲁棒性（低对比度/模糊/JPEG 压缩） |
 | `test_ocr_multilingual.py` | Latin-1 重音字符 OCR（Café/Straße/façade 等） |
 | `test_ocr_cjk.py` | 简体中文 OCR（常用字、中英数字混排、标点、扩展字、4 行页、低对比度/模糊/JPEG；8 个用例） |
+| `test_ocr_layer.py` | 可搜索 OCR 文本层（中英文提取、qpdf 校验、重复 OCR 替换、渲染像素不变；8 项） |
 | `test_tooling.py` | 工具链检查（OCR 字符集可复现、`rerun_ci.py --help`、`verify.sh`/E2E 脚本语法） |
 | `bench_ocr_cjk.py` | 10 行中文 OCR 信息性基准（36/48/60px 耗时与精确匹配） |
 | `test_layout_onnx.py` | DocLayout-YOLO 输出解码离线回归 |
@@ -29,7 +30,7 @@ PdfDecomp 的测试与验收脚本。
 | `e2e-browser.mjs` | Edge CDP 浏览器端到端（编辑、重排、缺字提示、Portal、保存） |
 | `e2e-onnx.mjs` | ONNX 版面 E2E（23 框、overlay、PNG、下载进度、来源标签、缓存命中、坏模型/404 回退） |
 | `e2e-ocr-cjk.mjs` | 浏览器 WASM 中文 OCR（`ocr_png` 识别中文长句 18 字形并校验置信度） |
-| `e2e-ocr-scan.mjs` | 扫描页 OCR 行框与点击修补（`scan_01.pdf` 9 行/343 字形 + 生成的中文扫描 PDF 3 行中文识别/修补） |
+| `e2e-ocr-scan.mjs` | 扫描页 OCR 行框、可搜索文本层与点击修补（`scan_01.pdf`、中文扫描 PDF 两行修补导出 + qpdf、2 页批量 OCR、模糊低置信度；14/14） |
 | `e2e-single.mjs` | 单文件 HTML `file://` 打开与状态导出 |
 | `e2e-extension.mjs` | Edge 扩展重定向、DNR 开关、bridge 配置 |
 | `e2e-bridge.mjs` | 桥接断线自动/手动重连 |

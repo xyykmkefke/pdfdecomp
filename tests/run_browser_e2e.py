@@ -27,6 +27,15 @@ ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "packages" / "web-viewport" / "dist"
 SINGLE_HTML = ROOT / "release" / "paper_01.pdfdecomp.html"
 MODEL = DIST / "models" / "doclayout_yolo_docstructbench_imgsz1024.onnx"
+REPAIRED_CJK_PDF = ROOT / "tests" / "e2e_out" / "scan_cjk_repaired.pdf"
+
+
+def find_qpdf() -> Path | None:
+    candidates = [os.environ.get("QPDF"), shutil.which("qpdf"), r"C:\Program Files\qpdf\bin\qpdf.exe"]
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return Path(candidate)
+    return None
 
 
 def find_browser(explicit: str | None) -> Path | None:
@@ -84,22 +93,34 @@ def write_cjk_sample(path: Path) -> bool:
     return True
 
 
-def write_cjk_scan_pdf(path: Path) -> bool:
+def write_cjk_scan_pdf(
+    path: Path,
+    page_lines: tuple[tuple[str, ...], ...] = (
+        ("中文扫描页面修补测试", "第二行中文识别内容", "PdfDecomp 2026"),
+    ),
+    blur: float = 0.0,
+) -> bool:
     try:
-        from PIL import Image, ImageDraw, ImageFont
+        from PIL import Image, ImageDraw, ImageFilter, ImageFont
     except Exception:
         return False
     size = 36
     width, height = int(size * 60 * 0.707), size * 60
     font = ImageFont.truetype(str(ROOT / "assets" / "fallback-sans.ttf"), size)
-    image = Image.new("RGB", (width, height), (248, 246, 240))
-    draw = ImageDraw.Draw(image)
-    y = int(height * 0.1)
-    for line in ("中文扫描页面修补测试", "第二行中文识别内容", "PdfDecomp 2026"):
-        draw.text((int(width * 0.09), y), line, font=font, fill=(30, 30, 35))
-        y += int(size * 2.4)
+    images = []
+    for lines in page_lines:
+        image = Image.new("RGB", (width, height), (248, 246, 240))
+        draw = ImageDraw.Draw(image)
+        y = int(height * 0.1)
+        for line in lines:
+            draw.text((int(width * 0.09), y), line, font=font, fill=(30, 30, 35))
+            y += int(size * 2.4)
+        images.append(image.filter(ImageFilter.GaussianBlur(blur)) if blur > 0 else image)
     path.parent.mkdir(parents=True, exist_ok=True)
-    image.save(path, "PDF", resolution=200.0)
+    if len(images) == 1:
+        images[0].save(path, "PDF", resolution=200.0)
+    else:
+        images[0].save(path, "PDF", resolution=200.0, save_all=True, append_images=images[1:])
     return True
 
 
@@ -138,6 +159,8 @@ def main() -> int:
     http_port = free_port()
     bridge_port = free_port()
     profile = Path(tempfile.mkdtemp(prefix="pdfdecomp-browser-e2e-"))
+    if REPAIRED_CJK_PDF.exists():
+        REPAIRED_CJK_PDF.unlink()
     server = None
     browser_proc = None
     results = []
@@ -187,9 +210,31 @@ def main() -> int:
         if not args.skip_ocr_scan:
             scan_cmd = ["node", "tests/e2e-ocr-scan.mjs", str(args.cdp_port), base_url]
             cjk_pdf = ROOT / "tests" / "e2e_out" / "scan_cjk.pdf"
+            batch_pdf = ROOT / "tests" / "e2e_out" / "scan_batch.pdf"
+            lowconf_pdf = ROOT / "tests" / "e2e_out" / "scan_lowconf.pdf"
             if write_cjk_scan_pdf(cjk_pdf):
                 shutil.copyfile(cjk_pdf, DIST / "scan_cjk.pdf")
                 scan_cmd.append("/scan_cjk.pdf")
+                if write_cjk_scan_pdf(
+                    batch_pdf,
+                    (
+                        ("第一页中文批量识别", "批量 OCR 测试"),
+                        ("第二页中文批量识别", "搜索文本层测试"),
+                    ),
+                ):
+                    shutil.copyfile(batch_pdf, DIST / "scan_batch.pdf")
+                    scan_cmd.append("/scan_batch.pdf")
+                else:
+                    scan_cmd.append("")
+                if write_cjk_scan_pdf(
+                    lowconf_pdf,
+                    (("模糊扫描低置信度测试", "中文低置信度行提示"),),
+                    blur=2.0,
+                ):
+                    shutil.copyfile(lowconf_pdf, DIST / "scan_lowconf.pdf")
+                    scan_cmd.append("/scan_lowconf.pdf")
+                else:
+                    scan_cmd.append("")
             suites.append(("e2e-ocr-scan", scan_cmd))
         if not args.skip_bridge:
             suites.append(("e2e-bridge", ["node", "tests/e2e-bridge.mjs", str(args.cdp_port), base_url, str(bridge_port)]))
@@ -201,6 +246,18 @@ def main() -> int:
             if proc.stderr.strip():
                 print(proc.stderr.strip(), file=sys.stderr)
             results.append({"suite": name, "ok": proc.returncode == 0, "returncode": proc.returncode})
+        if REPAIRED_CJK_PDF.is_file():
+            qpdf = find_qpdf()
+            if qpdf is None:
+                results.append({"suite": "ocr-scan-repaired-qpdf", "ok": True, "skipped": True, "reason": "qpdf unavailable"})
+            else:
+                proc = subprocess.run(
+                    [str(qpdf), "--check", str(REPAIRED_CJK_PDF)],
+                    capture_output=True,
+                    text=True,
+                    errors="replace",
+                )
+                results.append({"suite": "ocr-scan-repaired-qpdf", "ok": proc.returncode == 0})
     finally:
         stop_process(browser_proc)
         stop_process(server)

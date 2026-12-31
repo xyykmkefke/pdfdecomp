@@ -8,6 +8,8 @@ const port = Number(process.argv[2] || 9225);
 const rawBaseUrl = process.argv[3] || 'http://127.0.0.1:4173';
 const baseUrl = rawBaseUrl.startsWith('http') ? rawBaseUrl : `http://${rawBaseUrl}`;
 const cjkSrc = process.argv[4] || '';
+const batchSrc = process.argv[5] || '';
+const lowConfSrc = process.argv[6] || '';
 const outDir = path.resolve('tests', 'e2e_out');
 fs.mkdirSync(outDir, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -75,10 +77,22 @@ try {
     20000,
   );
   const ocrToast = await evalJs(`document.getElementById('toast')?.textContent || ''`);
+  const afterOcrSummary = await evalJs(`window.__pdfdecomp.state().summary`);
   check(
-    'ocr finds line boxes with confidence',
-    layer.boxes >= 5 && /OCR 识别到/.test(ocrToast) && typeof layer.first.confidence === 'number' && layer.first.confidence > 0,
-    JSON.stringify({ boxes: layer.boxes, confidence: layer.first.confidence, toast: ocrToast }),
+    'ocr finds line boxes with confidence and writes text layer',
+    layer.boxes >= 5 &&
+      /OCR 识别到/.test(ocrToast) &&
+      ocrToast.includes('可搜索文本层') &&
+      typeof layer.first.confidence === 'number' &&
+      layer.first.confidence > 0 &&
+      afterOcrSummary.source_bytes_len > summary.source_bytes_len,
+    JSON.stringify({
+      boxes: layer.boxes,
+      confidence: layer.first.confidence,
+      bytesBefore: summary.source_bytes_len,
+      bytesAfter: afterOcrSummary.source_bytes_len,
+      toast: ocrToast,
+    }),
   );
   await send('Page.captureScreenshot', { format: 'png' }).then((shot) => {
     fs.writeFileSync(path.join(outDir, '17-ocr-scan-layer.png'), Buffer.from(shot.data, 'base64'));
@@ -113,7 +127,11 @@ try {
     20000,
   );
   const cleared = await evalJs(`window.__pdfdecomp.ocrLayer() === null`);
-  check('ocr box edit repairs scan', /已修补扫描页/.test(repaired) && cleared === true, repaired);
+  check(
+    'ocr box edit repairs scan and updates text layer',
+    /已修补扫描页/.test(repaired) && repaired.includes('已更新可搜索文本层') && cleared === true,
+    repaired,
+  );
   await send('Page.captureScreenshot', { format: 'png' }).then((shot) => {
     fs.writeFileSync(path.join(outDir, '18-ocr-scan-edited.png'), Buffer.from(shot.data, 'base64'));
   });
@@ -136,12 +154,23 @@ try {
       25000,
     );
     const cjkTexts = cjkLayer.boxes.map((b) => b.text);
+    const cjkToast = await evalJs(`document.getElementById('toast')?.textContent || ''`);
+    const cjkAfterOcr = await evalJs(`window.__pdfdecomp.state().summary`);
     check(
-      'Chinese OCR finds line boxes with confidence',
+      'Chinese OCR finds line boxes with confidence and writes text layer',
       cjkTexts.some((t) => t.includes('中文扫描页面修补测试')) &&
         cjkTexts.some((t) => t.includes('第二行中文识别内容')) &&
-        cjkLayer.boxes.every((b) => typeof b.confidence === 'number' && b.confidence > 0.5),
-      JSON.stringify({ boxes: cjkLayer.boxes.length, texts: cjkTexts, confidences: cjkLayer.boxes.map((b) => Number(b.confidence?.toFixed(2))) }),
+        cjkLayer.boxes.every((b) => typeof b.confidence === 'number' && b.confidence > 0.5) &&
+        cjkToast.includes('可搜索文本层') &&
+        cjkAfterOcr.source_bytes_len > cjkSummary.source_bytes_len,
+      JSON.stringify({
+        boxes: cjkLayer.boxes.length,
+        texts: cjkTexts,
+        confidences: cjkLayer.boxes.map((b) => Number(b.confidence?.toFixed(2))),
+        bytesBefore: cjkSummary.source_bytes_len,
+        bytesAfter: cjkAfterOcr.source_bytes_len,
+        toast: cjkToast,
+      }),
     );
     await send('Page.captureScreenshot', { format: 'png' }).then((shot) => {
       fs.writeFileSync(path.join(outDir, '19-ocr-scan-cjk-layer.png'), Buffer.from(shot.data, 'base64'));
@@ -176,9 +205,136 @@ try {
       25000,
     );
     const cjkCleared = await evalJs(`window.__pdfdecomp.ocrLayer() === null`);
-    check('Chinese OCR box edit repairs scan', /已修补扫描页/.test(cjkRepaired) && cjkCleared === true, cjkRepaired);
+    check(
+      'Chinese OCR box edit repairs scan and updates text layer',
+      /已修补扫描页/.test(cjkRepaired) && cjkRepaired.includes('已更新可搜索文本层') && cjkCleared === true,
+      cjkRepaired,
+    );
     await send('Page.captureScreenshot', { format: 'png' }).then((shot) => {
       fs.writeFileSync(path.join(outDir, '20-ocr-scan-cjk-edited.png'), Buffer.from(shot.data, 'base64'));
+    });
+
+    await evalJs(`document.getElementById('btn-ocr').click()`);
+    const cjkLayer2 = await waitFor(
+      () => evalJs(`(() => { const l = window.__pdfdecomp.ocrLayer(); return l && l.boxes && l.boxes.length >= 2 ? l : null; })()`),
+      'second Chinese OCR line layer',
+      25000,
+    );
+    const secondBox = cjkLayer2.boxes.find((b) => b.text.includes('第二行中文识别内容')) || cjkLayer2.boxes[1];
+    const secondRect = await evalJs(`(() => { const d = window.__pdfdecomp; return d.ocrBoxRect(${JSON.stringify(secondBox)}); })()`);
+    if (!secondRect) throw new Error('missing second Chinese OCR box rect');
+    const secondCanvasRect = await evalJs(`(() => { const r = document.getElementById('canvas').getBoundingClientRect(); return { left: r.left, top: r.top }; })()`);
+    const secondX = secondCanvasRect.left + secondRect.x + secondRect.w / 2;
+    const secondY = secondCanvasRect.top + secondRect.y + secondRect.h / 2;
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: secondX, y: secondY });
+    await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: secondX, y: secondY, button: 'left', clickCount: 1 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: secondX, y: secondY, button: 'left', clickCount: 1 });
+    await waitFor(
+      () => evalJs(`!!document.querySelector('.modal-input')`),
+      'second Chinese OCR edit modal',
+    );
+    await evalJs(`(() => {
+      const input = document.querySelector('.modal-input');
+      input.value = '第二行中文修补';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('.modal-actions button.primary').click();
+    })()`);
+    const cjkRepaired2 = await waitFor(
+      () => evalJs(`(() => { const t = document.getElementById('toast')?.textContent || ''; return t.includes('已修补扫描页') ? t : ''; })()`),
+      'second Chinese scanned page repair toast',
+      25000,
+    );
+    const cjkCleared2 = await evalJs(`window.__pdfdecomp.ocrLayer() === null`);
+    check(
+      'Chinese two-line repair updates text layer',
+      /已修补扫描页/.test(cjkRepaired2) && cjkRepaired2.includes('已更新可搜索文本层') && cjkCleared2 === true,
+      cjkRepaired2,
+    );
+    const repairedB64 = await evalJs(`(() => {
+      const bytes = window.__pdfdecomp.wasm.get_source_bytes();
+      let raw = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) raw += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return btoa(raw);
+    })()`);
+    const repairedPdf = path.join(outDir, 'scan_cjk_repaired.pdf');
+    fs.writeFileSync(repairedPdf, Buffer.from(repairedB64, 'base64'));
+    check(
+      'Chinese two-line repair exports PDF',
+      repairedB64.length > 1000 && fs.readFileSync(repairedPdf).subarray(0, 5).toString() === '%PDF-',
+      `bytes=${fs.statSync(repairedPdf).size}`,
+    );
+  }
+
+  if (batchSrc) {
+    await send('Page.navigate', { url: `${baseUrl}/?src=${encodeURIComponent(batchSrc)}` });
+    const batchSummary = await waitFor(
+      () => evalJs(`window.__pdfdecomp && window.__pdfdecomp.state().summary`),
+      'batch scanned document summary',
+    );
+    const batchButtonVisible = await evalJs(`!document.getElementById('btn-ocr-all').hidden`);
+    check(
+      'open multi-page scanned PDF with batch OCR button',
+      batchSummary.page_count === 2 &&
+        batchSummary.scanned_page_count === 2 &&
+        batchButtonVisible === true,
+      JSON.stringify(batchSummary),
+    );
+    await evalJs(`document.getElementById('btn-ocr-all').click()`);
+    const batchToast = await waitFor(
+      () => evalJs(`(() => { const t = document.getElementById('toast')?.textContent || ''; return t.includes('批量 OCR 完成') ? t : ''; })()`),
+      'batch OCR toast',
+      45000,
+    );
+    const batchAfter = await evalJs(`window.__pdfdecomp.state().summary`);
+    const batchLayer = await evalJs(`window.__pdfdecomp.ocrLayer()`);
+    check(
+      'batch OCR writes searchable text layers for all scanned pages',
+      /批量 OCR 完成 2\/2 页/.test(batchToast) &&
+        batchAfter.source_bytes_len > batchSummary.source_bytes_len &&
+        batchLayer &&
+        batchLayer.boxes.length >= 2,
+      JSON.stringify({
+        toast: batchToast,
+        bytesBefore: batchSummary.source_bytes_len,
+        bytesAfter: batchAfter.source_bytes_len,
+        layerBoxes: batchLayer ? batchLayer.boxes.length : 0,
+      }),
+    );
+    await send('Page.captureScreenshot', { format: 'png' }).then((shot) => {
+      fs.writeFileSync(path.join(outDir, '21-ocr-batch.png'), Buffer.from(shot.data, 'base64'));
+    });
+  }
+
+  if (lowConfSrc) {
+    await send('Page.navigate', { url: `${baseUrl}/?src=${encodeURIComponent(lowConfSrc)}` });
+    const lowSummary = await waitFor(
+      () => evalJs(`window.__pdfdecomp && window.__pdfdecomp.state().summary`),
+      'low-confidence scanned document summary',
+    );
+    await evalJs(`document.getElementById('btn-ocr').click()`);
+    const lowLayer = await waitFor(
+      () => evalJs(`(() => { const l = window.__pdfdecomp.ocrLayer(); return l && l.boxes && l.boxes.length ? l : null; })()`),
+      'low-confidence OCR layer',
+      25000,
+    );
+    const lowToast = await evalJs(`document.getElementById('toast')?.textContent || ''`);
+    const lowBoxes = lowLayer.boxes.filter((b) => typeof b.confidence === 'number' && b.confidence < 0.72);
+    check(
+      'low-confidence OCR highlights and reports low lines',
+      lowSummary.scanned_page_count > 0 &&
+        lowBoxes.length >= 1 &&
+        lowToast.includes('低置信度') &&
+        lowToast.includes('橙色框') &&
+        lowToast.includes('可搜索文本层'),
+      JSON.stringify({
+        boxes: lowLayer.boxes.length,
+        lowBoxes: lowBoxes.length,
+        confidences: lowLayer.boxes.map((b) => Number(b.confidence?.toFixed(2))),
+        toast: lowToast,
+      }),
+    );
+    await send('Page.captureScreenshot', { format: 'png' }).then((shot) => {
+      fs.writeFileSync(path.join(outDir, '22-ocr-low-confidence.png'), Buffer.from(shot.data, 'base64'));
     });
   }
 } catch (err) {

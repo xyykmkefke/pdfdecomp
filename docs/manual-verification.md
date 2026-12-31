@@ -59,11 +59,16 @@ runtime and a clean install state.
 1. Run `python tests/test_ocr_cjk.py`; all eight Simplified Chinese cases (common,
    mixed digits, punctuation, extra-tier characters, 4-line page, and three degraded
    variants) should report accuracy 1.0 and the expected glyph box counts. Run
-   `python tests/bench_ocr_cjk.py` for the informational 10-line timing baseline.
+   `python tests/bench_ocr_cjk.py` for the 10-line timing baseline (36/48/60px exact).
+   Run `python tests/test_ocr_layer.py` to verify searchable text extraction, qpdf
+   validity, repeat replacement, and pixel-identical rendering.
 2. In the web viewport, open `scan_01.pdf` or the generated Chinese scan, click `OCR 扫描页`,
-   and confirm line boxes show confidence percentages in the repair prompt and low-confidence
-   lines are amber with a toast count. Click a line box, replace the text, and confirm the
-   scanned page is repaired.
+   and confirm the toast reports `已写入可搜索文本层`, line boxes show confidence percentages
+   in the repair prompt, and low-confidence lines are amber with a toast count. Click a line
+   box, replace the text, and confirm the scanned page is repaired and the text layer updated.
+   Repair a second line and export the PDF; confirm `qpdf --check` passes and extracted text
+   contains the repaired lines. Open a multi-page scanned PDF and confirm `OCR 全部扫描页`
+   processes every scanned page.
 3. Double-click a paragraph, append an emoji such as `😀`, and press `Ctrl+Enter`. The commit
    should fail, the editor should stay open with a red `缺少字形：😀 …` badge, and `Esc`
    should cancel without adding a patch.
