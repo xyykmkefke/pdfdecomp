@@ -174,36 +174,60 @@ pub fn extract_page_text_lines(bytes: &[u8], page_index: u32) -> Result<Vec<Page
                     .unwrap_or(std::cmp::Ordering::Equal)
             })
     });
-    let mut lines: Vec<Vec<&crate::ir::GlyphNode>> = Vec::new();
+    let angle_delta = |a: f32, b: f32| {
+        let mut d = (a - b) % 360.0;
+        if d > 180.0 {
+            d -= 360.0;
+        }
+        if d < -180.0 {
+            d += 360.0;
+        }
+        d.abs()
+    };
+    let mut lines: Vec<(f32, Vec<&crate::ir::GlyphNode>)> = Vec::new();
     for g in glyphs {
+        let rad = g.rotation_deg.to_radians();
+        let (cos, sin) = (rad.cos(), rad.sin());
+        let v = -g.origin_x * sin + g.origin_y * cos;
         let mut found = None;
-        for (i, line) in lines.iter().enumerate() {
-            let lcy = line.iter().map(|x| x.origin_y).sum::<f32>() / line.len() as f32;
+        for (i, (rot, line)) in lines.iter().enumerate() {
+            if angle_delta(g.rotation_deg, *rot) > 5.0 {
+                continue;
+            }
+            let lrad = rot.to_radians();
+            let (lcos, lsin) = (lrad.cos(), lrad.sin());
+            let lv = line
+                .iter()
+                .map(|x| -x.origin_x * lsin + x.origin_y * lcos)
+                .sum::<f32>()
+                / line.len() as f32;
             let lh = line
                 .iter()
                 .map(|x| x.font_size_pt)
                 .fold(0.0f32, f32::max);
-            if (g.origin_y - lcy).abs() <= g.font_size_pt.max(lh).max(1.0) * 0.45 {
+            if (v - lv).abs() <= g.font_size_pt.max(lh).max(1.0) * 0.45 {
                 found = Some(i);
                 break;
             }
         }
         match found {
-            Some(i) => lines[i].push(g),
-            None => lines.push(vec![g]),
+            Some(i) => lines[i].1.push(g),
+            None => lines.push((g.rotation_deg, vec![g])),
         }
     }
     lines.sort_by(|a, b| {
-        let ay = a.iter().map(|x| x.origin_y).sum::<f32>() / a.len() as f32;
-        let by = b.iter().map(|x| x.origin_y).sum::<f32>() / b.len() as f32;
+        let ay = a.1.iter().map(|x| x.origin_y).sum::<f32>() / a.1.len() as f32;
+        let by = b.1.iter().map(|x| x.origin_y).sum::<f32>() / b.1.len() as f32;
         by.partial_cmp(&ay).unwrap_or(std::cmp::Ordering::Equal)
     });
     let mut out = Vec::new();
-    for mut line in lines {
+    for (rot, mut line) in lines {
+        let rad = rot.to_radians();
+        let (cos, sin) = (rad.cos(), rad.sin());
         line.sort_by(|a, b| {
-            a.origin_x
-                .partial_cmp(&b.origin_x)
-                .unwrap_or(std::cmp::Ordering::Equal)
+            let au = a.origin_x * cos + a.origin_y * sin;
+            let bu = b.origin_x * cos + b.origin_y * sin;
+            au.partial_cmp(&bu).unwrap_or(std::cmp::Ordering::Equal)
         });
         let max_fs = line
             .iter()
@@ -215,6 +239,7 @@ pub fn extract_page_text_lines(bytes: &[u8], page_index: u32) -> Result<Vec<Page
         let mut utf16 = 0usize;
         let mut prev_end: Option<f32> = None;
         for g in &line {
+            let u = g.origin_x * cos + g.origin_y * sin;
             if g.is_space || g.text.chars().all(|c| c.is_whitespace()) {
                 if !text.ends_with(' ') {
                     let start = utf16;
@@ -233,7 +258,7 @@ pub fn extract_page_text_lines(bytes: &[u8], page_index: u32) -> Result<Vec<Page
                 }
             } else {
                 if let Some(end) = prev_end {
-                    if g.origin_x - end > max_fs * 0.25 && !text.ends_with(' ') {
+                    if u - end > max_fs * 0.25 && !text.ends_with(' ') {
                         text.push(' ');
                         utf16 += 1;
                     }
@@ -252,7 +277,7 @@ pub fn extract_page_text_lines(bytes: &[u8], page_index: u32) -> Result<Vec<Page
                     font_size_pt: g.font_size_pt,
                 });
             }
-            prev_end = Some(g.origin_x + g.advance);
+            prev_end = Some(u + g.advance);
         }
         let trimmed = text.trim_end().to_string();
         if trimmed.is_empty() {

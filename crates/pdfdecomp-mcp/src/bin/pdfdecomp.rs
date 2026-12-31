@@ -89,6 +89,9 @@ enum Commands {
         pdf: PathBuf,
         #[arg(long)]
         page: Option<u32>,
+        /// Include per-line glyph boxes for highlighting and geometry checks.
+        #[arg(long)]
+        lines: bool,
     },
     /// OCR a scanned PDF page and append a searchable invisible text layer.
     OcrLayer {
@@ -316,7 +319,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 .collect();
             println!("{}", serde_json::to_string_pretty(&payload)?);
         }
-        Commands::ExtractText { pdf, page } => {
+        Commands::ExtractText { pdf, page, lines } => {
             let session = DocumentSession::open_path(&pdf)?;
             let pages: Vec<u32> = match page {
                 Some(p) => vec![p],
@@ -324,8 +327,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             };
             let mut out = Vec::new();
             for p in pages {
-                let text = pdfdecomp_core::parser::extract_page_text(&session.ir.source_bytes, p)?;
-                out.push(json!({"page": p, "text": text}));
+                if lines {
+                    let page_lines =
+                        pdfdecomp_core::parser::extract_page_text_lines(&session.ir.source_bytes, p)?;
+                    out.push(json!({"page": p, "lines": page_lines}));
+                } else {
+                    let text = pdfdecomp_core::parser::extract_page_text(&session.ir.source_bytes, p)?;
+                    out.push(json!({"page": p, "text": text}));
+                }
             }
             if page.is_some() {
                 println!("{}", serde_json::to_string_pretty(&out[0])?);

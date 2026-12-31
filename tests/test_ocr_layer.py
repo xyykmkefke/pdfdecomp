@@ -107,16 +107,18 @@ def write_placed_scan(path: Path, matrix: str) -> None:
 
 
 def span_bbox_in_pdf(path: Path) -> list[float]:
-    with pymupdf.open(path) as doc:
-        page = doc[0]
-        height = page.rect.height
-        data = page.get_text("dict")
-        for block in data["blocks"]:
-            for line in block.get("lines", []):
-                for span in line.get("spans", []):
-                    if "OFFSET IMAGE OCR TEST" in span["text"]:
-                        x0, y0, x1, y1 = span["bbox"]
-                        return [x0, height - y1, x1, height - y0]
+    proc = subprocess.run(
+        [str(CLI), "extract-text", str(path), "--page", "0", "--lines"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    data = json.loads(proc.stdout)
+    for line in data.get("lines", []):
+        if "OFFSET IMAGE OCR TEST" in line.get("text", ""):
+            bbox = line["bbox"]
+            return [bbox["x0"], bbox["y0"], bbox["x1"], bbox["y1"]]
     return []
 
 
