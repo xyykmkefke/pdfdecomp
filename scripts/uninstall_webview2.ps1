@@ -1,34 +1,80 @@
 param(
-    [string]$RegistryKey = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    [string[]]$RegistryRoots = @(
+        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients",
+        "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients",
+        "HKCU:\Software\Microsoft\EdgeUpdate\Clients"
+    )
 )
 
 $ErrorActionPreference = "Stop"
 
-if (-not (Test-Path -LiteralPath $RegistryKey)) {
+$found = @()
+foreach ($root in $RegistryRoots) {
+    if (-not (Test-Path -LiteralPath $root)) {
+        continue
+    }
+    foreach ($child in Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue) {
+        $props = Get-ItemProperty -LiteralPath $child.PSPath -ErrorAction SilentlyContinue
+        if ($props -and $props.name -match "WebView2") {
+            $found += [pscustomobject]@{
+                Path = $child.PSPath
+                Name = $props.name
+                Pv = $props.pv
+                Location = $props.location
+                SilentUninstall = $props.SilentUninstall
+            }
+        }
+    }
+}
+
+if ($found.Count -eq 0) {
     [pscustomobject]@{
         removed = $false
-        reason = "WebView2 runtime registry key not found"
-        registry_key = $RegistryKey
+        reason = "WebView2 runtime not installed"
+        registry_roots = $RegistryRoots
     } | ConvertTo-Json -Depth 4
     exit 0
 }
 
-$props = Get-ItemProperty -LiteralPath $RegistryKey
-$command = $props.SilentUninstall
-if (-not $command) {
-    throw "WebView2 runtime has no SilentUninstall command at $RegistryKey"
+$results = @()
+foreach ($entry in $found) {
+    $command = $entry.SilentUninstall
+    if (-not $command -and $entry.Location -and $entry.Pv) {
+        $setup = Join-Path $entry.Location "$($entry.Pv)\Installer\setup.exe"
+        if (-not (Test-Path -LiteralPath $setup)) {
+            $candidate = Get-ChildItem -LiteralPath $entry.Location -Recurse -Filter setup.exe -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match "\\Installer\\setup\.exe$" } |
+                Sort-Object FullName -Descending |
+                Select-Object -First 1
+            if ($candidate) {
+                $setup = $candidate.FullName
+            }
+        }
+        if (Test-Path -LiteralPath $setup) {
+            $command = "`"$setup`" --force-uninstall --uninstall --msedgewebview --system-level --verbose-logging"
+        }
+    }
+    if (-not $command) {
+        throw "WebView2 runtime has no SilentUninstall command and no Installer\setup.exe found: $($entry | ConvertTo-Json -Compress)"
+    }
+    Write-Output "Uninstalling WebView2 runtime ($($entry.Name) $($entry.Pv)): $command"
+    $proc = Start-Process -FilePath $env:ComSpec -ArgumentList @("/c", $command) -Wait -PassThru -WindowStyle Hidden
+    Start-Sleep -Seconds 3
+    $remaining = Test-Path -LiteralPath $entry.Path
+    $results += [pscustomobject]@{
+        name = $entry.Name
+        pv = $entry.Pv
+        removed = -not $remaining
+        exit_code = $proc.ExitCode
+        command = $command
+    }
 }
 
-Write-Output "Uninstalling WebView2 runtime: $command"
-$proc = Start-Process -FilePath $env:ComSpec -ArgumentList @("/c", $command) -Wait -PassThru -WindowStyle Hidden
-Start-Sleep -Seconds 3
-$remaining = Test-Path -LiteralPath $RegistryKey
+$allRemoved = ($results | Where-Object { -not $_.removed }).Count -eq 0
 [pscustomobject]@{
-    removed = -not $remaining
-    exit_code = $proc.ExitCode
-    registry_key = $RegistryKey
-    command = $command
-} | ConvertTo-Json -Depth 4
-if ($remaining) {
+    removed = $allRemoved
+    entries = $results
+} | ConvertTo-Json -Depth 6
+if (-not $allRemoved) {
     exit 1
 }

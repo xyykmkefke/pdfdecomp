@@ -140,7 +140,7 @@ def stop_process(proc: subprocess.Popen | None) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--browser", help="path to Chromium/Edge executable")
-    parser.add_argument("--cdp-port", type=int, default=9225)
+    parser.add_argument("--cdp-port", type=int, default=0)
     parser.add_argument("--skip-editor", action="store_true")
     parser.add_argument("--skip-onnx", action="store_true")
     parser.add_argument("--skip-ocr-cjk", action="store_true")
@@ -158,12 +158,15 @@ def main() -> int:
 
     http_port = free_port()
     bridge_port = free_port()
+    cdp_port = args.cdp_port or free_port()
     profile = Path(tempfile.mkdtemp(prefix="pdfdecomp-browser-e2e-"))
+    browser_log = profile / "browser.log"
     if REPAIRED_CJK_PDF.exists():
         REPAIRED_CJK_PDF.unlink()
     server = None
     browser_proc = None
     results = []
+    browser_log_handle = None
     try:
         base_url = f"http://127.0.0.1:{http_port}"
         server = subprocess.Popen(
@@ -171,11 +174,12 @@ def main() -> int:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+        browser_log_handle = browser_log.open("wb")
         browser_proc = subprocess.Popen(
             [
                 str(browser),
                 "--headless=new",
-                f"--remote-debugging-port={args.cdp_port}",
+                f"--remote-debugging-port={cdp_port}",
                 f"--user-data-dir={profile}",
                 "--no-first-run",
                 "--no-default-browser-check",
@@ -184,31 +188,37 @@ def main() -> int:
                 f"{base_url}/?src=/sample.pdf",
             ],
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=browser_log_handle,
         )
-        if not wait_http(f"http://127.0.0.1:{args.cdp_port}/json/list", timeout=30) or not wait_http(base_url, timeout=15):
-            print("browser CDP or preview server did not become ready", file=sys.stderr)
+        cdp_ready = wait_http(f"http://127.0.0.1:{cdp_port}/json/list", timeout=45)
+        server_ready = wait_http(base_url, timeout=15)
+        if not cdp_ready or not server_ready:
+            print(f"browser CDP ready={cdp_ready} preview server ready={server_ready} browser={browser}", file=sys.stderr)
+            browser_log_handle.flush()
+            log_text = browser_log.read_text(encoding="utf-8", errors="replace")
+            if log_text.strip():
+                print("browser stderr tail:\n" + "\n".join(log_text.splitlines()[-20:]), file=sys.stderr)
             return 1
 
         suites = []
         if not args.skip_editor:
-            suites.append(("e2e-browser", ["node", "tests/e2e-browser.mjs", str(args.cdp_port), f"127.0.0.1:{http_port}"]))
+            suites.append(("e2e-browser", ["node", "tests/e2e-browser.mjs", str(cdp_port), f"127.0.0.1:{http_port}"]))
         if SINGLE_HTML.is_file():
-            suites.append(("e2e-single", ["node", "tests/e2e-single.mjs", str(args.cdp_port), str(SINGLE_HTML)]))
+            suites.append(("e2e-single", ["node", "tests/e2e-single.mjs", str(cdp_port), str(SINGLE_HTML)]))
         else:
             results.append({"suite": "e2e-single", "ok": False, "reason": f"missing {SINGLE_HTML}"})
         if not args.skip_onnx and MODEL.is_file():
-            suites.append(("e2e-onnx", ["node", "tests/e2e-onnx.mjs", str(args.cdp_port), base_url]))
+            suites.append(("e2e-onnx", ["node", "tests/e2e-onnx.mjs", str(cdp_port), base_url]))
         elif not args.skip_onnx:
             results.append({"suite": "e2e-onnx", "ok": True, "skipped": True, "reason": "model missing in dist"})
         if not args.skip_ocr_cjk:
             cjk_png = ROOT / "tests" / "e2e_out" / "ocr_cjk_sample.png"
             if write_cjk_sample(cjk_png):
-                suites.append(("e2e-ocr-cjk", ["node", "tests/e2e-ocr-cjk.mjs", str(args.cdp_port), base_url, str(cjk_png)]))
+                suites.append(("e2e-ocr-cjk", ["node", "tests/e2e-ocr-cjk.mjs", str(cdp_port), base_url, str(cjk_png)]))
             else:
                 results.append({"suite": "e2e-ocr-cjk", "ok": True, "skipped": True, "reason": "Pillow unavailable"})
         if not args.skip_ocr_scan:
-            scan_cmd = ["node", "tests/e2e-ocr-scan.mjs", str(args.cdp_port), base_url]
+            scan_cmd = ["node", "tests/e2e-ocr-scan.mjs", str(cdp_port), base_url]
             cjk_pdf = ROOT / "tests" / "e2e_out" / "scan_cjk.pdf"
             batch_pdf = ROOT / "tests" / "e2e_out" / "scan_batch.pdf"
             lowconf_pdf = ROOT / "tests" / "e2e_out" / "scan_lowconf.pdf"
@@ -237,7 +247,7 @@ def main() -> int:
                     scan_cmd.append("")
             suites.append(("e2e-ocr-scan", scan_cmd))
         if not args.skip_bridge:
-            suites.append(("e2e-bridge", ["node", "tests/e2e-bridge.mjs", str(args.cdp_port), base_url, str(bridge_port)]))
+            suites.append(("e2e-bridge", ["node", "tests/e2e-bridge.mjs", str(cdp_port), base_url, str(bridge_port)]))
 
         for name, cmd in suites:
             proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
@@ -259,6 +269,8 @@ def main() -> int:
                 )
                 results.append({"suite": "ocr-scan-repaired-qpdf", "ok": proc.returncode == 0})
     finally:
+        if browser_log_handle is not None:
+            browser_log_handle.close()
         stop_process(browser_proc)
         stop_process(server)
         time.sleep(0.5)

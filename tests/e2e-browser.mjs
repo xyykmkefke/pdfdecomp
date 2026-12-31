@@ -208,6 +208,11 @@ try {
     'missing glyph toast',
     5000,
   );
+  await waitFor(
+    () => cdp.eval(`(() => { const b = document.querySelector('.editor-badge')?.textContent || ''; return b.includes('缺少字形') ? b : ''; })()`),
+    'missing glyph badge',
+    5000,
+  );
   const glyphState = await cdp.eval(`(() => {
     const ed = document.querySelector('.fluid-editor');
     const badge = document.querySelector('.editor-badge');
