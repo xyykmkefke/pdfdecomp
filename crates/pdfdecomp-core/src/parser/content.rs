@@ -515,6 +515,7 @@ pub fn interpret_page_content(
                                 width_px: info.width_px,
                                 height_px: info.height_px,
                                 is_full_page,
+                                transform: state.ctm,
                             });
                             *next_id += 1;
                         }

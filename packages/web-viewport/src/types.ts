@@ -179,3 +179,29 @@ export interface Camera {
   panY: number;
   zoom: number;
 }
+
+export interface PageTextSpan {
+  text: string;
+  start: number;
+  end: number;
+  bbox: PdfRect;
+  origin_x: number;
+  origin_y: number;
+  advance: number;
+  font_size_pt: number;
+}
+
+export interface PageTextLine {
+  text: string;
+  bbox: PdfRect;
+  spans: PageTextSpan[];
+}
+
+export interface SearchMatch {
+  pageIndex: number;
+  lineIndex: number;
+  start: number;
+  end: number;
+  text: string;
+  rect: PdfRect;
+}

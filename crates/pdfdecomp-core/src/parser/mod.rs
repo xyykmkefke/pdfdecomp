@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use lopdf::{Dictionary, Document, Object, ObjectId};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::error::{PdfDecompError, Result};
@@ -114,9 +115,31 @@ pub fn parse_document(bytes: &[u8]) -> Result<DocumentIR> {
 }
 
 
-/// Extract reading-order text for a page, including invisible (`3 Tr`) OCR
-/// layers so saved searchable scans can be searched/copied in-app.
-pub fn extract_page_text(bytes: &[u8], page_index: u32) -> Result<String> {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PageTextSpan {
+    pub text: String,
+    /// Start offset in UTF-16 code units within the owning line text.
+    pub start: usize,
+    /// End offset in UTF-16 code units within the owning line text.
+    pub end: usize,
+    pub bbox: PdfRect,
+    pub origin_x: f32,
+    pub origin_y: f32,
+    pub advance: f32,
+    pub font_size_pt: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PageTextLine {
+    pub text: String,
+    pub bbox: PdfRect,
+    pub spans: Vec<PageTextSpan>,
+}
+
+/// Extract reading-order text lines with glyph boxes for a page, including
+/// invisible (`3 Tr`) OCR layers so saved searchable scans can be searched,
+/// highlighted and copied in-app.
+pub fn extract_page_text_lines(bytes: &[u8], page_index: u32) -> Result<Vec<PageTextLine>> {
     let doc = Document::load_mem(bytes)
         .map_err(|e| PdfDecompError::Pdf(format!("failed to load PDF: {e}")))?;
     let pages = doc.get_pages();
@@ -188,29 +211,82 @@ pub fn extract_page_text(bytes: &[u8], page_index: u32) -> Result<String> {
             .fold(0.0f32, f32::max)
             .max(1.0);
         let mut text = String::new();
+        let mut spans: Vec<PageTextSpan> = Vec::new();
+        let mut utf16 = 0usize;
         let mut prev_end: Option<f32> = None;
         for g in &line {
             if g.is_space || g.text.chars().all(|c| c.is_whitespace()) {
                 if !text.ends_with(' ') {
+                    let start = utf16;
                     text.push(' ');
+                    utf16 += 1;
+                    spans.push(PageTextSpan {
+                        text: " ".to_string(),
+                        start,
+                        end: utf16,
+                        bbox: g.bbox,
+                        origin_x: g.origin_x,
+                        origin_y: g.origin_y,
+                        advance: g.advance,
+                        font_size_pt: g.font_size_pt,
+                    });
                 }
             } else {
                 if let Some(end) = prev_end {
                     if g.origin_x - end > max_fs * 0.25 && !text.ends_with(' ') {
                         text.push(' ');
+                        utf16 += 1;
                     }
                 }
+                let start = utf16;
                 text.push_str(&g.text);
+                utf16 += g.text.encode_utf16().count();
+                spans.push(PageTextSpan {
+                    text: g.text.clone(),
+                    start,
+                    end: utf16,
+                    bbox: g.bbox,
+                    origin_x: g.origin_x,
+                    origin_y: g.origin_y,
+                    advance: g.advance,
+                    font_size_pt: g.font_size_pt,
+                });
             }
             prev_end = Some(g.origin_x + g.advance);
         }
         let trimmed = text.trim_end().to_string();
-        if !trimmed.is_empty() {
-            out.push(trimmed);
+        if trimmed.is_empty() {
+            continue;
         }
+        let limit = trimmed.encode_utf16().count();
+        spans.retain_mut(|span| {
+            if span.start >= limit {
+                return false;
+            }
+            span.end = span.end.min(limit);
+            span.end > span.start
+        });
+        if spans.is_empty() {
+            continue;
+        }
+        let mut bbox = spans[0].bbox;
+        for span in &spans[1..] {
+            bbox = bbox.union(&span.bbox);
+        }
+        out.push(PageTextLine { text: trimmed, bbox, spans });
     }
-    Ok(out.join("
-"))
+    Ok(out)
+}
+
+/// Extract reading-order text for a page, including invisible (`3 Tr`) OCR
+/// layers so saved searchable scans can be searched/copied in-app.
+pub fn extract_page_text(bytes: &[u8], page_index: u32) -> Result<String> {
+    let lines = extract_page_text_lines(bytes, page_index)?;
+    Ok(lines
+        .into_iter()
+        .map(|line| line.text)
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 pub fn build_spatial_index(ir: &DocumentIR) -> SpatialIndex {

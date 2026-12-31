@@ -1,5 +1,13 @@
 # Changelog
 
+## Nineteenth-round polish — 2026-12-31
+
+### Search highlighting/navigation and OCR text-layer geometry
+- Core `parser::extract_page_text_lines` returns reading-order lines with glyph spans (`start`/`end` UTF-16 offsets + PDF bboxes); `extract_page_text` is refactored on top of it; WASM adds `get_page_text_lines(page_index)`.
+- Web viewport search finds every match with a page rect, highlights all matches and the active match in both WebGPU and Canvas2D renderers, centers the active match, supports `Enter`/`Shift+Enter` next/previous navigation, and exposes `window.__pdfdecomp.searchState()`; search highlights refresh after document edits.
+- `ImageRegion` records the `Do` operator's image-to-user-space transform; `add_ocr_text_layer` maps OCR line boxes through that transform (handling offset, scaled, and rotated images) with the MediaBox fallback, and writes rotated text matrices when needed.
+- `tests/test_ocr_layer.py` adds offset-image and rotated-image geometry checks (13/13 total); `e2e-ocr-scan.mjs` adds multi-match search, `Enter`/`Shift+Enter` navigation, highlight counts, and miss-clearing checks (22/22 total).
+
 ## v0.1.4 — 2026-12-31
 
 ### Highlights

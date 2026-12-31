@@ -284,10 +284,62 @@ try {
       () => evalJs(`(() => { const t = document.getElementById('toast')?.textContent || ''; return t.includes('找到') ? t : ''; })()`),
       'search toast',
     );
+    const searchState = await evalJs(`window.__pdfdecomp.searchState()`);
     check(
       'in-app search finds repaired text',
-      /找到 1 处匹配/.test(searchToast) && searchToast.includes('第 1 页'),
-      searchToast,
+      /找到 1 处匹配/.test(searchToast) &&
+        searchToast.includes('第 1 页') &&
+        searchState?.matches === 1 &&
+        searchState?.activeIndex === 0 &&
+        searchState?.highlights === 1 &&
+        searchState?.activePage === 0,
+      JSON.stringify({ searchToast, searchState }),
+    );
+    await evalJs(`(() => {
+      const input = document.getElementById('search-input');
+      input.value = '中文';
+      document.getElementById('btn-search').click();
+    })()`);
+    const multiToast = await waitFor(
+      () => evalJs(`(() => { const t = document.getElementById('toast')?.textContent || ''; return t.includes('找到 2 处匹配') ? t : ''; })()`),
+      'multi-match search toast',
+    );
+    const multiState = await evalJs(`window.__pdfdecomp.searchState()`);
+    check(
+      'search reports multiple matches with highlights',
+      multiToast.includes('第 1/2 处') &&
+        multiState?.matches === 2 &&
+        multiState?.activeIndex === 0 &&
+        multiState?.highlights === 2,
+      JSON.stringify({ multiToast, multiState }),
+    );
+    await evalJs(`(() => {
+      const input = document.getElementById('search-input');
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    })()`);
+    const nextToast = await waitFor(
+      () => evalJs(`(() => { const t = document.getElementById('toast')?.textContent || ''; return t.includes('第 2/2 处') ? t : ''; })()`),
+      'search next match toast',
+    );
+    const nextState = await evalJs(`window.__pdfdecomp.searchState()`);
+    check(
+      'Enter advances to the next match',
+      nextToast.includes('第 2/2 处') && nextState?.activeIndex === 1 && nextState?.highlights === 2,
+      JSON.stringify({ nextToast, nextState }),
+    );
+    await evalJs(`(() => {
+      const input = document.getElementById('search-input');
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true }));
+    })()`);
+    const prevToast = await waitFor(
+      () => evalJs(`(() => { const t = document.getElementById('toast')?.textContent || ''; return t.includes('第 1/2 处') ? t : ''; })()`),
+      'search previous match toast',
+    );
+    const prevState = await evalJs(`window.__pdfdecomp.searchState()`);
+    check(
+      'Shift+Enter goes to the previous match',
+      prevToast.includes('第 1/2 处') && prevState?.activeIndex === 0,
+      JSON.stringify({ prevToast, prevState }),
     );
     await evalJs(`(() => {
       const input = document.getElementById('search-input');
@@ -299,7 +351,12 @@ try {
       () => evalJs(`(() => { const t = document.getElementById('toast')?.textContent || ''; return t.includes('未找到') ? t : ''; })()`),
       'search miss toast',
     );
-    check('in-app search reports misses', missToast.includes('未找到匹配文本'), missToast);
+    const missState = await evalJs(`window.__pdfdecomp.searchState()`);
+    check(
+      'in-app search reports misses and clears highlights',
+      missToast.includes('未找到匹配文本') && missState === null,
+      JSON.stringify({ missToast, missState }),
+    );
     await evalJs(`document.getElementById('btn-copy-text').click()`);
     const copyToast = await waitFor(
       () => evalJs(`(() => { const t = document.getElementById('toast')?.textContent || ''; return /已复制|复制失败/.test(t) ? t : ''; })()`),

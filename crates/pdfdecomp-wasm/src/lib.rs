@@ -253,6 +253,16 @@ pub fn get_page_text(page_index: u32) -> Result<String, JsValue> {
     })
 }
 
+/// Extract reading-order text lines with glyph boxes for highlighting.
+#[wasm_bindgen]
+pub fn get_page_text_lines(page_index: u32) -> Result<String, JsValue> {
+    with_session(|s| {
+        let lines = pdfdecomp_core::parser::extract_page_text_lines(&s.ir.source_bytes, page_index)
+            .map_err(js_err)?;
+        serde_json::to_string(&lines).map_err(js_err)
+    })
+}
+
 /// Append an invisible searchable OCR text layer to a scanned page.
 #[wasm_bindgen]
 pub fn add_ocr_text_layer(

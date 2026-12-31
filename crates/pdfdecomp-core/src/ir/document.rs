@@ -174,6 +174,8 @@ pub struct ImageRegion {
     pub width_px: u32,
     pub height_px: u32,
     pub is_full_page: bool,
+    /// Image-space unit square to PDF user-space transform at the `Do` operator.
+    pub transform: Matrix,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

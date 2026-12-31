@@ -6,7 +6,7 @@ checks still need a clean machine or real hardware.
 ## Clean Windows VM / Windows Sandbox
 
 1. Confirm WebView2 is absent (or use a clean Windows image without it).
-2. Run `release/PdfDecomp_0.1.4_x64-setup.exe /S` and verify the WebView2 bootstrap or
+2. Run `release/PdfDecomp_0.1.5_x64-setup.exe /S` and verify the WebView2 bootstrap or
    installer behavior, install directory `%LOCALAPPDATA%\PdfDecomp`, shortcuts, and
    `pdfdecomp://` protocol registration.
 3. Launch via `pdfdecomp://open` and confirm the window opens and renders.
@@ -61,14 +61,16 @@ runtime and a clean install state.
    variants) should report accuracy 1.0 and the expected glyph box counts. Run
    `python tests/bench_ocr_cjk.py` for the 10-line timing baseline (36/48/60px exact).
    Run `python tests/test_ocr_layer.py` to verify searchable text extraction, qpdf
-   validity, repeat replacement, and pixel-identical rendering.
+   validity, repeat replacement, offset/rotated image placement geometry, and
+   pixel-identical rendering.
 2. In the web viewport, open `scan_01.pdf` or the generated Chinese scan, click `OCR 扫描页`,
    and confirm the toast reports `已写入可搜索文本层`, line boxes show confidence percentages
    in the repair prompt, and low-confidence lines are amber with a toast count. Click a line
    box, replace the text, and confirm the scanned page is repaired and the text layer updated.
    Repair a second line and export the PDF; confirm `qpdf --check` passes and extracted text
    contains the repaired lines. Press `Ctrl+F`, search a repaired line, and confirm the toast
-   reports the match count/first page; click `复制文本` and `导出文本` and confirm toasts.
+   reports the match count and current index/page, the matched text is highlighted on the
+   page, and `Enter`/`Shift+Enter` cycle matches; click `复制文本` and `导出文本` and confirm toasts.
    Open a multi-page scanned PDF and confirm `OCR 全部扫描页` processes every scanned page.
    Run `python tests/test_ocr_layer.py` to verify third-party invisible text layers are
    replaced rather than duplicated.
@@ -80,7 +82,7 @@ runtime and a clean install state.
 
 1. Confirm `release/SHA256SUMS.txt` matches downloaded release assets.
 2. Run `python tests/release_smoke.py` and `python tests/installer_smoke.py` (Windows).
-3. Run `python tests/verify_release_assets.py --tag v0.1.4` to re-download and verify the
+3. Run `python tests/verify_release_assets.py --tag v0.1.5` to re-download and verify the
    published GitHub Release assets against `SHA256SUMS.txt`.
 4. If a macOS CI job is cancelled while queued, run `python scripts/rerun_ci.py` (or
    `gh run rerun <id> --failed`); `ci-retry.yml` also retries cancelled-only push runs

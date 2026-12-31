@@ -25,8 +25,10 @@ import type {
   BlockSummary,
   DocumentSummary,
   PageRenderData,
+  PageTextLine,
   PatchOutcome,
   ReflowResult,
+  SearchMatch,
   SemanticLink,
 } from './types';
 import { getRenderDataZeroCopy, initWasm, wasm } from './wasm';
@@ -100,6 +102,7 @@ let fileHandle: FileSystemFileHandle | null = null;
 let lastPatch: PatchOutcome | null = null;
 let toastTimer = 0;
 let ocrState: { pageIndex: number; png: Uint8Array; bitmap: ImageBitmap; boxes: OcrBox[] } | null = null;
+let searchState: { query: string; matches: SearchMatch[]; activeIndex: number } | null = null;
 let localFontsReady = false;
 let layoutDetections: Record<number, LayoutDetection[]> = {};
 let layoutStatus: { used: boolean; reason?: string; source?: string } | null = null;
@@ -250,6 +253,20 @@ function refreshFromWasm(resetCamera: boolean): void {
   }
   btnOcr.hidden = summary.scanned_page_count === 0;
   btnOcrAll.hidden = summary.scanned_page_count <= 1;
+  if (searchState) {
+    const query = searchState.query;
+    const matches = findSearchMatches(query);
+    if (matches.length > 0) {
+      searchState = {
+        query,
+        matches,
+        activeIndex: Math.min(searchState.activeIndex, matches.length - 1),
+      };
+    } else {
+      searchState = null;
+    }
+    refreshSearchHighlights();
+  }
   updateStatus();
   updatePageInfo();
 }
@@ -266,7 +283,9 @@ async function openPdfBytes(bytes: Uint8Array, name: string, handle: FileSystemF
     layoutDetections = {};
     layoutStatus = null;
     ocrState = null;
+    searchState = null;
     renderer.clearOcrLayer();
+    renderer.clearSearchHighlights();
     refreshFromWasm(true);
     const ms = Math.round(performance.now() - t0);
     hintEl.classList.add('hidden');
@@ -862,25 +881,116 @@ function documentText(): string {
   return parts.join('\n\n');
 }
 
-function searchDocument(query: string): { matches: number; firstPage: number | null } {
+function pageTextLines(pageIndex: number): PageTextLine[] {
+  try {
+    return JSON.parse(wasm.get_page_text_lines(pageIndex)) as PageTextLine[];
+  } catch (err) {
+    console.warn('get_page_text_lines failed', err);
+    return [];
+  }
+}
+
+function findSearchMatches(query: string): SearchMatch[] {
   const q = query.trim().toLowerCase();
-  if (!q || !summary) return { matches: 0, firstPage: null };
-  let matches = 0;
-  let firstPage: number | null = null;
-  for (let i = 0; i < summary.page_count; i += 1) {
-    const text = pageText(i).toLowerCase();
-    let idx = 0;
-    while ((idx = text.indexOf(q, idx)) !== -1) {
-      matches += 1;
-      if (firstPage === null) firstPage = i;
-      idx += q.length;
+  if (!q || !summary) return [];
+  const matches: SearchMatch[] = [];
+  for (let pageIndex = 0; pageIndex < summary.page_count; pageIndex += 1) {
+    const lines = pageTextLines(pageIndex);
+    for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+      const line = lines[lineIndex];
+      const haystack = line.text.toLowerCase();
+      let idx = 0;
+      while ((idx = haystack.indexOf(q, idx)) !== -1) {
+        const start = idx;
+        const end = idx + q.length;
+        const spans = line.spans.filter((span) => span.end > start && span.start < end);
+        let rect = line.bbox;
+        if (spans.length > 0) {
+          rect = { ...spans[0].bbox };
+          for (const span of spans.slice(1)) {
+            rect = {
+              x0: Math.min(rect.x0, span.bbox.x0),
+              y0: Math.min(rect.y0, span.bbox.y0),
+              x1: Math.max(rect.x1, span.bbox.x1),
+              y1: Math.max(rect.y1, span.bbox.y1),
+            };
+          }
+        }
+        matches.push({
+          pageIndex,
+          lineIndex,
+          start,
+          end,
+          text: line.text.slice(start, end),
+          rect,
+        });
+        idx += Math.max(1, q.length);
+      }
     }
   }
-  if (firstPage !== null) {
-    renderer.fitPage(firstPage);
-    updatePageInfo();
+  return matches;
+}
+
+function refreshSearchHighlights(): void {
+  if (!searchState) {
+    renderer.clearSearchHighlights();
+    return;
   }
-  return { matches, firstPage };
+  renderer.setSearchHighlights(
+    searchState.matches.map((match, index) => ({
+      pageIndex: match.pageIndex,
+      rect: match.rect,
+      active: index === searchState!.activeIndex,
+    })),
+  );
+}
+
+function focusSearchMatch(): void {
+  if (!searchState) return;
+  const match = searchState.matches[searchState.activeIndex];
+  if (!match) return;
+  renderer.focusPageRect(match.pageIndex, match.rect);
+  updatePageInfo();
+}
+
+function searchDebugState(): {
+  query: string;
+  activeIndex: number;
+  activePage: number | null;
+  matches: number;
+  highlights: number;
+} | null {
+  if (!searchState) return null;
+  const active = searchState.matches[searchState.activeIndex];
+  return {
+    query: searchState.query,
+    activeIndex: searchState.activeIndex,
+    activePage: active ? active.pageIndex : null,
+    matches: searchState.matches.length,
+    highlights: renderer.getSearchHighlights().length,
+  };
+}
+
+function searchDocument(query: string): {
+  matches: number;
+  firstPage: number | null;
+  items: SearchMatch[];
+} {
+  const trimmed = query.trim();
+  const matches = findSearchMatches(trimmed);
+  if (matches.length > 0) {
+    searchState = { query: trimmed, matches, activeIndex: 0 };
+    refreshSearchHighlights();
+    focusSearchMatch();
+  } else {
+    searchState = null;
+    renderer.clearSearchHighlights();
+  }
+  return {
+    matches: matches.length,
+    firstPage: matches.length > 0 ? matches[0].pageIndex : null,
+    items: matches,
+  };
 }
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -907,18 +1017,31 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
-async function runSearch(): Promise<void> {
-  const query = searchInput.value;
-  if (!query.trim()) {
+function runSearch(advance = false, direction = 1): void {
+  const query = searchInput.value.trim();
+  if (!query) {
     toast('请输入搜索内容');
     return;
   }
-  const result = searchDocument(query);
-  if (result.matches === 0) {
-    toast(`未找到匹配文本：${query.trim()}`);
-    return;
+  if (advance && searchState && searchState.query === query && searchState.matches.length > 0) {
+    const count = searchState.matches.length;
+    searchState.activeIndex = (searchState.activeIndex + direction + count) % count;
+  } else {
+    const matches = findSearchMatches(query);
+    if (matches.length === 0) {
+      searchState = null;
+      renderer.clearSearchHighlights();
+      toast(`未找到匹配文本：${query}`);
+      return;
+    }
+    searchState = { query, matches, activeIndex: 0 };
   }
-  toast(`找到 ${result.matches} 处匹配 · 首个在第 ${(result.firstPage ?? 0) + 1} 页`);
+  refreshSearchHighlights();
+  focusSearchMatch();
+  const active = searchState.activeIndex + 1;
+  const total = searchState.matches.length;
+  const page = searchState.matches[searchState.activeIndex].pageIndex + 1;
+  toast(`找到 ${total} 处匹配 · 第 ${active}/${total} 处 · 第 ${page} 页`);
 }
 
 async function copyCurrentPageText(): Promise<void> {
@@ -1014,7 +1137,7 @@ async function bootstrap(): Promise<void> {
   (window as unknown as { __pdfdecomp?: unknown }).__pdfdecomp = {
     renderer,
     editor,
-    state: () => ({ summary, pages, blocks, links, lastPatch, layoutDetections, layoutStatus, layoutOverlayVisible, layoutProgress, layoutProgressEvents, lineageInfo, bridgeStatus }),
+    state: () => ({ summary, pages, blocks, links, lastPatch, layoutDetections, layoutStatus, layoutOverlayVisible, layoutProgress, layoutProgressEvents, lineageInfo, bridgeStatus, search: searchDebugState() }),
     uri: (blockId?: number | null) => (summary ? documentUri(summary.doc_id, blockId) : null),
     lineageUri: () => lineageInfo?.uri ?? null,
     openUri: (uri: string) => openPdfDecompUri(uri),
@@ -1028,6 +1151,7 @@ async function bootstrap(): Promise<void> {
     pageText: (pageIndex: number) => pageText(pageIndex),
     documentText: () => documentText(),
     searchText: (query: string) => searchDocument(query),
+    searchState: () => searchDebugState(),
     toggleLayoutOverlay,
     wasm,
   };
@@ -1168,13 +1292,15 @@ async function bootstrap(): Promise<void> {
     void runOcrOnPage(target);
   });
   btnOcrAll.addEventListener('click', () => void runOcrAllScannedPages());
-  btnSearch.addEventListener('click', () => void runSearch());
+  btnSearch.addEventListener('click', () => runSearch());
   btnCopyText.addEventListener('click', () => void copyCurrentPageText());
-  btnExportText.addEventListener('click', () => void exportDocumentText());
+  btnExportText.addEventListener('click', () => exportDocumentText());
   searchInput.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter') {
       ev.preventDefault();
-      void runSearch();
+      runSearch(true, ev.shiftKey ? -1 : 1);
+    } else if (ev.key === 'Escape') {
+      searchInput.blur();
     }
   });
   btnState.addEventListener('click', () => exportState());
@@ -1189,10 +1315,15 @@ async function bootstrap(): Promise<void> {
   window.addEventListener('keydown', (ev) => {
     if (editor.isOpen()) return;
     const mod = ev.ctrlKey || ev.metaKey;
+    const target = ev.target as HTMLElement | null;
+    const typing =
+      target != null && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
     if (mod && ev.key.toLowerCase() === 'f') {
       ev.preventDefault();
       searchInput.focus();
       searchInput.select();
+    } else if (typing) {
+      return;
     } else if (mod && ev.key.toLowerCase() === 'o') {
       ev.preventDefault();
       void openWithPicker();

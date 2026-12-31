@@ -111,6 +111,12 @@ export interface OcrBox {
   ink_rgb: [number, number, number];
 }
 
+export interface SearchHighlight {
+  pageIndex: number;
+  rect: PdfRect;
+  active: boolean;
+}
+
 export interface RendererCallbacks {
   onStatus?: (text: string) => void;
   onEditBlock?: (block: BlockSummary, screenRect: { x: number; y: number; w: number; h: number }) => void;
@@ -150,6 +156,7 @@ export class SpatialRenderer {
   private gpuReady = false;
   private portalLabels: HTMLDivElement[] = [];
   private ocrLayer: { pageIndex: number; imageWidth: number; imageHeight: number; boxes: OcrBox[] } | null = null;
+  private searchHighlights: SearchHighlight[] = [];
 
   // WebGPU resources.
   private device: GPUDevice | null = null;
@@ -325,6 +332,7 @@ export class SpatialRenderer {
     this.portals = [];
     this.selectedBlockId = null;
     this.hoverLink = null;
+    this.searchHighlights = [];
     this.pageTextures.forEach((entry) => entry.texture.destroy());
     this.pageTextures.clear();
     this.pageCanvasCache.clear();
@@ -380,6 +388,36 @@ export class SpatialRenderer {
     const a = this.displayToScreen(this.ocrLayer.pageIndex, r.x0, r.y0);
     const b = this.displayToScreen(this.ocrLayer.pageIndex, r.x1, r.y1);
     return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
+  }
+
+  setSearchHighlights(highlights: SearchHighlight[]): void {
+    this.searchHighlights = highlights.map((h) => ({ ...h, rect: { ...h.rect } }));
+    this.dirty = true;
+  }
+
+  clearSearchHighlights(): void {
+    if (this.searchHighlights.length === 0) return;
+    this.searchHighlights = [];
+    this.dirty = true;
+  }
+
+  getSearchHighlights(): SearchHighlight[] {
+    return this.searchHighlights.map((h) => ({ ...h, rect: { ...h.rect } }));
+  }
+
+  focusPageRect(pageIndex: number, rect: PdfRect): void {
+    this.fitPage(pageIndex);
+    const page = this.pages[pageIndex];
+    const p = this.getPlacement(pageIndex);
+    if (!page || !p) return;
+    const d = pdfRectToDisplay(page, rect);
+    const cx = p.x + (d.x0 + d.x1) * 0.5;
+    const cy = p.y + (d.y0 + d.y1) * 0.5;
+    const cw = this.canvas.clientWidth;
+    const ch = this.canvas.clientHeight;
+    this.camera.panX = cw * 0.5 - cx * this.camera.zoom;
+    this.camera.panY = ch * 0.5 - cy * this.camera.zoom;
+    this.dirty = true;
   }
 
   private linkSourcePage(link: SemanticLink): number {
@@ -1146,6 +1184,30 @@ export class SpatialRenderer {
       }
     }
 
+    for (const highlight of this.searchHighlights) {
+      const page = this.pages[highlight.pageIndex];
+      if (!page) continue;
+      const r = pdfRectToDisplay(page, highlight.rect);
+      const a = this.displayToScreen(highlight.pageIndex, r.x0, r.y0);
+      const b = this.displayToScreen(highlight.pageIndex, r.x1, r.y1);
+      const x0 = a.x * dpr;
+      const y0 = a.y * dpr;
+      const x1 = b.x * dpr;
+      const y1 = b.y * dpr;
+      const fill: [number, number, number, number] = highlight.active
+        ? [1.0, 0.55, 0.1, 0.45]
+        : [1.0, 0.85, 0.2, 0.25];
+      this.pushSolidQuad(solidOver, x0, y0, x1, y1, fill);
+      if (highlight.active) {
+        const w = 2.0 * dpr;
+        const border: [number, number, number, number] = [1.0, 0.7, 0.15, 1.0];
+        this.pushSolidQuad(solidOver, x0, y0, x1, y0 + w, border);
+        this.pushSolidQuad(solidOver, x0, y1 - w, x1, y1, border);
+        this.pushSolidQuad(solidOver, x0, y0, x0 + w, y1, border);
+        this.pushSolidQuad(solidOver, x1 - w, y0, x1, y1, border);
+      }
+    }
+
     if (this.selectedBlockId != null) {
       const block = this.blocks.find((b) => b.block_id === this.selectedBlockId);
       if (block) {
@@ -1326,6 +1388,21 @@ export class SpatialRenderer {
         ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
         ctx.fillStyle = '#e8edf5';
         ctx.fillText(box.text, a.x + 2, a.y - 3);
+      }
+    }
+
+    for (const highlight of this.searchHighlights) {
+      const page = this.pages[highlight.pageIndex];
+      if (!page) continue;
+      const r = pdfRectToDisplay(page, highlight.rect);
+      const a = this.displayToScreen(highlight.pageIndex, r.x0, r.y0);
+      const b = this.displayToScreen(highlight.pageIndex, r.x1, r.y1);
+      ctx.fillStyle = highlight.active ? 'rgba(255,140,26,0.45)' : 'rgba(255,217,51,0.25)';
+      ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
+      if (highlight.active) {
+        ctx.strokeStyle = 'rgba(255,179,38,1)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
       }
     }
 

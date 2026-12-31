@@ -53,7 +53,7 @@ def parse_sums(text: str) -> dict[str, str]:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY") or "xyykmkefke/pdfdecomp")
-    parser.add_argument("--tag", default=os.environ.get("GITHUB_REF_NAME") or "v0.1.4")
+    parser.add_argument("--tag", default=os.environ.get("GITHUB_REF_NAME") or "v0.1.5")
     parser.add_argument("--wait", type=float, default=30.0)
     args = parser.parse_args()
 

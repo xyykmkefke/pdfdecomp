@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{PdfDecompError, Result};
 use crate::font::{fallback_font, subset_font, ttf_advance_1000, ttf_metrics_1000};
-use crate::ir::DocumentIR;
+use crate::ir::{DocumentIR, Matrix, Point};
 use crate::parser::tokenizer::tokenize_content;
 use crate::scanner::OcrBox;
 
@@ -243,15 +243,52 @@ pub fn add_ocr_text_layer(
         bbox,
     };
 
-    let sx = media.width() / image_width as f32;
-    let sy = media.height() / image_height as f32;
+    let matching_image = page
+        .images
+        .iter()
+        .filter(|img| img.width_px == image_width && img.height_px == image_height)
+        .max_by(|a, b| {
+            a.bbox
+                .area()
+                .partial_cmp(&b.bbox.area())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .or_else(|| {
+            page.images.iter().max_by(|a, b| {
+                a.bbox
+                    .area()
+                    .partial_cmp(&b.bbox.area())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+        });
+    let transform = matching_image
+        .map(|img| img.transform)
+        .unwrap_or_else(|| Matrix::new(media.width(), 0.0, 0.0, media.height(), media.x0, media.y0));
+    let image_w = image_width as f32;
+    let image_h = image_height as f32;
     let mut content = String::from("%PDFDecomp OCR layer\nq\nBT\n3 Tr\n");
     for line in usable {
-        let x = media.x0 + line.x0 * sx;
-        let top = media.y1 - line.y0 * sy;
-        let bottom = media.y1 - line.y1 * sy;
-        let font_size = (top - bottom).max(1.0);
-        let y = bottom + font_size * 0.05;
+        let u0 = line.x0 / image_w;
+        let u1 = line.x1 / image_w;
+        let v_top = 1.0 - line.y0 / image_h;
+        let v_bottom = 1.0 - line.y1 / image_h;
+        let p_tl = transform.apply(Point::new(u0, v_top));
+        let p_tr = transform.apply(Point::new(u1, v_top));
+        let p_bl = transform.apply(Point::new(u0, v_bottom));
+        let bx = p_tr.x - p_tl.x;
+        let by = p_tr.y - p_tl.y;
+        let box_width = (bx * bx + by * by).sqrt();
+        let ux = p_tl.x - p_bl.x;
+        let uy = p_tl.y - p_bl.y;
+        let height = (ux * ux + uy * uy).sqrt();
+        if box_width < 0.01 || height < 0.01 {
+            continue;
+        }
+        let cos = bx / box_width;
+        let sin = by / box_width;
+        let font_size = height.max(1.0);
+        let origin_x = p_bl.x + (ux / height) * font_size * 0.05;
+        let origin_y = p_bl.y + (uy / height) * font_size * 0.05;
         let mut hex = String::new();
         let mut natural_width = 0.0f32;
         for ch in line.text.chars() {
@@ -264,19 +301,22 @@ pub fn add_ocr_text_layer(
         if hex.is_empty() {
             continue;
         }
-        let box_width = (line.x1 - line.x0) * sx;
         let tz = if natural_width > 0.0 {
             (box_width / natural_width * 100.0).clamp(10.0, 1000.0)
         } else {
             100.0
         };
         content.push_str(&format!(
-            "/{} {} Tf {} Tz 1 0 0 1 {} {} Tm <{}> Tj\n",
+            "/{} {} Tf {} Tz {} {} {} {} {} {} Tm <{}> Tj\n",
             resource_name,
             fmt_num(font_size),
             fmt_num(tz),
-            fmt_num(x),
-            fmt_num(y),
+            fmt_num(cos),
+            fmt_num(sin),
+            fmt_num(-sin),
+            fmt_num(cos),
+            fmt_num(origin_x),
+            fmt_num(origin_y),
             hex
         ));
     }

@@ -85,6 +85,41 @@ def write_cjk_scan(path: Path) -> None:
     image.save(path, "PDF", resolution=200.0)
 
 
+def write_placed_scan(path: Path, matrix: str) -> None:
+    size = 36
+    width, height = 900, 500
+    font = ImageFont.truetype(str(FONT), size)
+    image = Image.new("RGB", (width, height), (248, 246, 240))
+    draw = ImageDraw.Draw(image)
+    draw.text((60, 80), "OFFSET IMAGE OCR TEST", font=font, fill=(30, 30, 35))
+    base = path.with_suffix(".base.pdf")
+    image.save(base, "PDF", resolution=200.0)
+    doc = pymupdf.open(base)
+    page = doc[0]
+    xref = page.get_contents()[0]
+    content = page.read_contents().decode("latin1")
+    content = content.replace("324.000000 0 0 180.000000 0 0 cm", matrix)
+    doc.update_stream(xref, content.encode("latin1"))
+    page.set_mediabox(pymupdf.Rect(0, 0, 612, 792))
+    doc.save(path)
+    doc.close()
+    base.unlink()
+
+
+def span_bbox_in_pdf(path: Path) -> list[float]:
+    with pymupdf.open(path) as doc:
+        page = doc[0]
+        height = page.rect.height
+        data = page.get_text("dict")
+        for block in data["blocks"]:
+            for line in block.get("lines", []):
+                for span in line.get("spans", []):
+                    if "OFFSET IMAGE OCR TEST" in span["text"]:
+                        x0, y0, x1, y1 = span["bbox"]
+                        return [x0, height - y1, x1, height - y0]
+    return []
+
+
 def main() -> int:
     if not CLI.exists():
         print(f"missing CLI: {CLI}")
@@ -157,6 +192,31 @@ def main() -> int:
             "name": "chinese_rendering_unchanged",
             "ok": render_pixels(cjk_out) == render_pixels(cjk_pdf),
         })
+
+        placed_cases = [
+            ("offset_image", "300 0 0 166.6667 100 200 cm", (100.0, 200.0, 400.0, 366.67)),
+            ("rotated_image", "0 300 -166.6667 0 500 200 cm", (333.33, 200.0, 500.0, 500.0)),
+        ]
+        for case_name, matrix, expected in placed_cases:
+            placed_pdf = tmp / f"{case_name}.pdf"
+            write_placed_scan(placed_pdf, matrix)
+            placed_out = tmp / f"{case_name}_layer.pdf"
+            run_layer(placed_pdf, placed_out)
+            span = span_bbox_in_pdf(placed_out)
+            cx = (span[0] + span[2]) / 2 if span else -1.0
+            cy = (span[1] + span[3]) / 2 if span else -1.0
+            inside = (
+                bool(span)
+                and expected[0] <= cx <= expected[2]
+                and expected[1] <= cy <= expected[3]
+                and "OFFSET IMAGE OCR TEST" in page_text(placed_out)
+                and qpdf_check(placed_out)
+            )
+            results.append({
+                "name": f"{case_name}_text_layer_geometry",
+                "ok": inside,
+                "detail": f"span={span} center=({cx:.1f},{cy:.1f}) expected={expected}",
+            })
 
     ok = all(item["ok"] for item in results)
     print(json.dumps({"ok": ok, "results": results}, ensure_ascii=False, indent=2))
