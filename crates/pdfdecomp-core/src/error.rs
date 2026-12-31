@@ -20,7 +20,7 @@ pub enum PdfDecompError {
     NotEditable(u64, String),
     #[error("page {0} not found")]
     PageNotFound(u32),
-    #[error("document is encrypted and cannot be surgically edited")]
+    #[error("document is encrypted; only standard empty-user-password encrypted PDFs are supported")]
     Encrypted,
     #[error("scanner error: {0}")]
     Scanner(String),

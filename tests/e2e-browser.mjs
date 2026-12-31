@@ -308,6 +308,21 @@ try {
     const size = fs.statSync(saved).size;
     check('saved PDF non-empty', size > 1000, `${size} bytes`);
   }
+
+  const encrypted = await cdp.eval(`(async () => {
+    const res = await fetch('/encrypted.pdf');
+    if (!res.ok) return { skipped: true };
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const opened = await window.__pdfdecomp.openPdfBytes(bytes, 'encrypted.pdf');
+    return { opened, summary: window.__pdfdecomp.state().summary, toast: document.getElementById('toast')?.textContent || '' };
+  })()`);
+  if (!encrypted?.skipped) {
+    check(
+      'encrypted PDF decrypts on open',
+      encrypted.opened === true && encrypted.summary?.was_encrypted === true && encrypted.toast.includes('已解密'),
+      JSON.stringify({ opened: encrypted.opened, was_encrypted: encrypted.summary?.was_encrypted, toast: encrypted.toast }),
+    );
+  }
 } catch (err) {
   check('e2e run', false, err instanceof Error ? err.message : String(err));
   try {

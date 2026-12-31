@@ -14,6 +14,7 @@ export interface DocumentSummary {
   scanned_page_count: number;
   patch_count: number;
   source_bytes_len: number;
+  was_encrypted: boolean;
 }
 
 export interface BlockSummary {

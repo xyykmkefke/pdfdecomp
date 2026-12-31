@@ -178,8 +178,12 @@ def main() -> int:
             def log_message(self, format, *args):
                 pass
 
+        class QuietServer(http.server.ThreadingHTTPServer):
+            def handle_error(self, request, client_address):
+                pass
+
         handler = functools.partial(QuietHandler, directory=str(DIST))
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", http_port), handler)
+        server = QuietServer(("127.0.0.1", http_port), handler)
         server.daemon_threads = True
         server_thread = threading.Thread(target=server.serve_forever, daemon=True)
         server_thread.start()
@@ -208,6 +212,24 @@ def main() -> int:
             if log_text.strip():
                 print("browser stderr tail:\n" + "\n".join(log_text.splitlines()[-20:]), file=sys.stderr)
             return 1
+
+        qpdf = find_qpdf()
+        encrypted_dist = DIST / "encrypted.pdf"
+        if qpdf is not None:
+            encrypted_out = ROOT / "tests" / "e2e_out" / "encrypted_empty.pdf"
+            encrypted_out.parent.mkdir(parents=True, exist_ok=True)
+            encrypt_proc = subprocess.run(
+                [str(qpdf), "--encrypt", "", "owner", "256", "--", str(ROOT / "tests" / "fixtures" / "paper_01.pdf"), str(encrypted_out)],
+                capture_output=True,
+                text=True,
+                errors="replace",
+            )
+            if encrypt_proc.returncode == 0:
+                shutil.copyfile(encrypted_out, encrypted_dist)
+            else:
+                encrypted_dist.unlink(missing_ok=True)
+        else:
+            encrypted_dist.unlink(missing_ok=True)
 
         suites = []
         if not args.skip_editor:

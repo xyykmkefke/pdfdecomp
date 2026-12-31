@@ -47,6 +47,7 @@ jobs:
           python tests/test_ocr_real_scan.py
           python tests/test_tooling.py
           python tests/test_multi_edit.py
+          python tests/test_encrypted_pdf.py
       - name: Optional real PDF regression
         if: ${{ hashFiles('tests/real_pdfs/*.pdf') != '' }}
         run: python tests/real_pdf_regression.py
@@ -85,6 +86,7 @@ jobs:
           python tests/test_lineagefs_bridge.py
           python tests/test_lineagefs_mock.py
           python tests/test_multi_edit.py
+          python tests/test_encrypted_pdf.py
 
   macos-core:
     runs-on: macos-latest
@@ -122,6 +124,7 @@ jobs:
           python tests/test_lineagefs_bridge.py
           python tests/test_lineagefs_mock.py
           python tests/test_multi_edit.py
+          python tests/test_encrypted_pdf.py
 
   windows-installer:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'

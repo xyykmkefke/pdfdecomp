@@ -22,17 +22,34 @@ use self::fonts::{deref, obj_f32, parse_page_fonts_cached, ParsedFont};
 use self::layout::build_page_layout;
 
 pub fn parse_document(bytes: &[u8]) -> Result<DocumentIR> {
-    let doc = Document::load_mem(bytes)
+    let mut doc = Document::load_mem(bytes)
         .map_err(|e| PdfDecompError::Pdf(format!("failed to load PDF: {e}")))?;
-    let encrypted = doc.is_encrypted();
+    let auto_decrypted = doc.was_encrypted();
+    let needs_password = doc.is_encrypted();
+    let direct_encrypt = doc.trailer.has(b"Encrypt") && !needs_password && !auto_decrypted;
+    if direct_encrypt {
+        return Err(PdfDecompError::Encrypted);
+    }
+    let was_encrypted = auto_decrypted || needs_password;
     let doc_id = {
         let mut hasher = Sha256::new();
         hasher.update(bytes);
         let digest = hasher.finalize();
         digest.iter().take(8).map(|b| format!("{b:02x}")).collect::<String>()
     };
-    let mut ir = DocumentIR::new(doc_id, bytes.to_vec());
-    ir.encrypted = encrypted;
+    let mut source_bytes = bytes.to_vec();
+    if needs_password {
+        doc.decrypt("").map_err(|_| PdfDecompError::Encrypted)?;
+    }
+    if was_encrypted {
+        let mut decrypted = Vec::new();
+        doc.save_to(&mut decrypted)
+            .map_err(|e| PdfDecompError::Pdf(format!("failed to save decrypted PDF: {e}")))?;
+        source_bytes = decrypted;
+    }
+    let mut ir = DocumentIR::new(doc_id, source_bytes);
+    ir.encrypted = false;
+    ir.was_encrypted = was_encrypted;
 
     if let Ok(info_obj) = doc.trailer.get(b"Info") {
         if let Some(info) = deref(&doc, info_obj).and_then(|o| o.as_dict().ok()) {

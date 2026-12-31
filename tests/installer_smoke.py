@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 _INSTALLERS = sorted((ROOT / "release").glob("PdfDecomp_*_x64-setup.exe"))
-DEFAULT_INSTALLER = _INSTALLERS[-1] if _INSTALLERS else ROOT / "release" / "PdfDecomp_0.1.6_x64-setup.exe"
+DEFAULT_INSTALLER = _INSTALLERS[-1] if _INSTALLERS else ROOT / "release" / "PdfDecomp_0.1.7_x64-setup.exe"
 APP_NAME = "PdfDecomp"
 BINARY_NAME = "pdfdecomp-desktop.exe"
 PROTOCOL_KEY = r"Software\Classes\pdfdecomp"

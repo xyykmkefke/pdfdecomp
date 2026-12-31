@@ -289,7 +289,8 @@ async function openPdfBytes(bytes: Uint8Array, name: string, handle: FileSystemF
     refreshFromWasm(true);
     const ms = Math.round(performance.now() - t0);
     hintEl.classList.add('hidden');
-    toast(`已打开 ${fileName} · ${summary?.page_count ?? 0} 页 · ${ms}ms`);
+    const decrypted = summary?.was_encrypted ? ' · 已解密（保存后为未加密 PDF）' : '';
+    toast(`已打开 ${fileName} · ${summary?.page_count ?? 0} 页 · ${ms}ms${decrypted}`);
     if (configuredModelUrl()) void runOnnxLayout(0);
     if (localFontsSupported() && !localFontsReady) {
       localFontsReady = true;
@@ -299,7 +300,11 @@ async function openPdfBytes(bytes: Uint8Array, name: string, handle: FileSystemF
   } catch (err) {
     console.error(err);
     setStatus('打开失败');
-    toast(`打开失败：${err instanceof Error ? err.message : String(err)}`, 5000);
+    const msg = err instanceof Error ? err.message : String(err);
+    const display = /encrypted/i.test(msg)
+      ? 'PDF 已加密或加密格式不受支持（当前仅支持标准空用户密码加密 PDF 自动解密）'
+      : msg;
+    toast(`打开失败：${display}`, 6000);
     return false;
   }
 }

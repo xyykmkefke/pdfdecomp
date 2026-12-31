@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "PdfDecomp · Living PDF",
   "short_name": "PdfDecomp",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Reverse-typesetting PDF viewer: edit text in place, pull semantic portals, save incrementally.",
   "minimum_chrome_version": "120",
   "permissions": [

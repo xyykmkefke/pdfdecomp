@@ -43,6 +43,9 @@ PYTHONIOENCODING=utf-8 python tests/test_ocr_real_scan.py
 echo "== large document performance and memory gate =="
 PYTHONIOENCODING=utf-8 python tests/test_large_document.py
 
+echo "== encrypted PDF handling =="
+PYTHONIOENCODING=utf-8 python tests/test_encrypted_pdf.py
+
 echo "== tooling checks =="
 PYTHONIOENCODING=utf-8 python tests/test_tooling.py
 

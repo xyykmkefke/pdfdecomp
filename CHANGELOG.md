@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.1.7 — 2026-12-31
+
+### Highlights
+- Encrypted PDF support for standard empty-user-password encrypted files: qpdf-generated RC4-128 and AES-256 encrypted PDFs are auto-decrypted on open, can be edited with incremental write-back, and are saved as unencrypted PDFs (encryption/permission restrictions are not preserved). Summary exposes `was_encrypted` and the web viewport shows a decryption notice.
+- Password-protected PDFs and MuPDF-style direct `/Encrypt<<…>>` trailer dictionaries now fail with a clear encrypted-document error instead of silently opening a blank 0-page document; the web viewport maps the error to a localized toast.
+- Includes the post-v0.1.6 fixes from `145a021` and `6fcea0c`: stale preview no longer overwrites the missing-glyph warning badge, and browser E2E uses an in-process preview server plus dynamic CDP port for stable Windows/macOS runs.
+- Known limitations now explicitly document encrypted-PDF scope, text-block-only editing (no image/vector/table/page/form/annotation editing), fallback font coverage, unbundled ONNX model, and the real-PDF corpus.
+
+### Tests
+- Added `tests/test_encrypted_pdf.py` (15 checks: AES-256/RC4-128 empty-user-password open, edit, unencrypted output, password rejection, direct-dictionary rejection) wired into `tests/verify.sh` and all three core CI jobs.
+- Local verify 301.1s pass (core 37/37, GPU 7/7, regression 31/31 at 50-page parse 132.7ms/edit 2.7ms, real PDF 10/10, OCR all pass, real-scan 5/5, large-document 3/3 at 120-page parse 126.7ms/edit 2.5ms/text 472.7ms/RSS 165.4MB, encrypted PDF 15/15, tooling, mock LineageFS 3/3, release smoke 16/16, reproducible build); local 0.1.7 installer smoke 22/22; browser E2E 18/4/12/4/22/4 pass (including encrypted PDF decryption toast).
+
 ## v0.1.6 — 2026-12-31
 
 ### Highlights

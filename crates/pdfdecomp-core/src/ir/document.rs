@@ -322,6 +322,7 @@ pub struct DocumentIR {
     pub title: Option<String>,
     pub producer: Option<String>,
     pub encrypted: bool,
+    pub was_encrypted: bool,
     #[serde(skip)]
     pub next_node_id: NodeId,
     #[serde(skip)]
@@ -343,6 +344,7 @@ impl DocumentIR {
             title: None,
             producer: None,
             encrypted: false,
+            was_encrypted: false,
             next_node_id: 1,
             source_bytes,
             spatial_index: super::spatial::SpatialIndex::default(),
@@ -412,6 +414,7 @@ impl DocumentIR {
             scanned_page_count: self.pages.iter().filter(|p| p.is_scanned_image).count(),
             patch_count: self.patch_history.len(),
             source_bytes_len: self.source_bytes_len,
+            was_encrypted: self.was_encrypted,
         }
     }
 }
@@ -426,6 +429,7 @@ pub struct DocumentSummary {
     pub scanned_page_count: usize,
     pub patch_count: usize,
     pub source_bytes_len: usize,
+    pub was_encrypted: bool,
 }
 
 /// Render-facing page payload for the WebGPU compositor.
